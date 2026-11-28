@@ -30,3 +30,7 @@ Reference-style native dashboard, vector menu icons, country flags inferred from
 
 ## 0.1.3 preview
 Proxy preflight before TUN; bootstrap DNS for outer endpoints, alternative native Xray for compatible VLESS/Trojan URI profiles; mixed/system TUN retry and separate TUN-source-bound HTTPS traffic probe. Connected label/timer require both proxy and TUN verification. Failure code is saved without credentials in `%LOCALAPPDATA%\DeltaVPN\connection-diagnostic.txt`. No production endpoint or credentials in CI. Real Windows/device and provider tests still required; guard remains opt-in and existing filters are not removed automatically. No certificate validation relaxation.
+
+
+## 0.1.4 preview
+Determine the actual upstream adapter using the OS route to the server before TUN startup. Bind sing-box and Xray remote transport explicitly to this interface; keep the internal SOCKS hop on the loopback interface. Do not auto-reselect the default interface after adding TUN routes. No global route exclusions or DNS leak bypasses are introduced; strict routing remains enabled. Record per-engine and per-stack failure codes without server addresses or credentials. Network handover requires reconnection. Real device testing still required.

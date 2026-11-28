@@ -76,8 +76,8 @@ internal static class Profiles {
         if(type=="httpupgrade"){var t=new JsonObject{["type"]="httpupgrade",["path"]=path==""?"/":path};if(host!="")t["host"]=host;o["transport"]=t;return true;}
         return false;
     }
-    internal static IEnumerable<string> BootstrapHosts(Profile p){
-        yield return new Uri(Api.Endpoint).Host;
+    internal static IEnumerable<string> BootstrapHosts(Profile p)=>RemoteHosts(p).Append(new Uri(Api.Endpoint).Host);
+    internal static IEnumerable<string> RemoteHosts(Profile p){
         if(p.Xray==null){if(p.Outbound["server"] is JsonValue v&&v.TryGetValue<string>(out var s))yield return s;yield break;}
         if(p.Xray["settings"] is JsonObject settings)foreach(var k in new[]{"vnext","servers"})
             if(settings[k] is JsonArray array)foreach(var entry in array)
@@ -90,7 +90,7 @@ internal static class Profiles {
             if(native!=null)yield return native;
         }
     }
-    public static JsonObject Build(Profile profile,bool tun,int port,string secret,int xrayPort=0,string xrayPassword="",string stack="mixed",int mixedPort=0,JsonObject? bootstrap=null) {
+    public static JsonObject Build(Profile profile,bool tun,int port,string secret,int xrayPort=0,string xrayPassword="",string stack="mixed",int mixedPort=0,JsonObject? bootstrap=null,string? uplink=null,string? loopback=null) {
         var inbound=tun?new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="DeltaVPN",["address"]=new JsonArray("172.19.0.1/30","fdfe:dcba:9876::1/126"),["auto_route"]=true,["strict_route"]=true,["stack"]=stack}:new JsonObject{["type"]="mixed",["tag"]="test-in",["listen"]="127.0.0.1",["listen_port"]=0};
         var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["process_path"]=new JsonArray(Environment.ProcessPath??""),["outbound"]="direct"});
         if(xrayPort>0)rules.Insert(0,new JsonObject{["process_path"]=new JsonArray(System.IO.Path.Combine(AppContext.BaseDirectory,"core","xray","xray.exe")),["outbound"]="direct"});
@@ -98,7 +98,9 @@ internal static class Profiles {
         if(xrayPort>0){
             // Loopback SOCKS transport must not be bound to the physical default adapter.
             proxy["inet4_bind_address"]="127.0.0.1";
+            if(!string.IsNullOrEmpty(loopback))proxy["bind_interface"]=loopback;
         }
+        else if(!string.IsNullOrEmpty(uplink))proxy["bind_interface"]=uplink;
         var dnsServers=new JsonArray(new JsonObject{["type"]="local",["tag"]="local"},new JsonObject{["type"]="https",["tag"]="remote",["server"]="1.1.1.1",["detour"]="proxy"});
         var dnsRules=new JsonArray(new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["server"]="local"});
         string resolver="local";
@@ -109,12 +111,16 @@ internal static class Profiles {
         }
         var inbounds=tun?new JsonArray(inbound):new JsonArray();
         if(mixedPort>0)inbounds.Add(new JsonObject{["type"]="mixed",["tag"]="health-in",["listen"]="127.0.0.1",["listen_port"]=mixedPort,["users"]=new JsonArray(new JsonObject{["username"]="delta",["password"]=secret})});
+        var direct=new JsonObject{["type"]="direct",["tag"]="direct",["domain_resolver"]=bootstrap!=null&&bootstrap.ContainsKey(new Uri(Api.Endpoint).Host)?"bootstrap":resolver};
+        if(!string.IsNullOrEmpty(uplink))direct["bind_interface"]=uplink;
+        // No automatic default-interface rebinding once the TUN changes the routing table.
+        // Every network outbound has an explicit interface; the SOCKS hop is loopback only.
         return new JsonObject {
             ["log"]=new JsonObject{["level"]="error",["timestamp"]=true},
             ["dns"]=new JsonObject{["servers"]=dnsServers,["rules"]=dnsRules,["final"]="remote"},
             ["inbounds"]=inbounds,
-            ["outbounds"]=new JsonArray(proxy,new JsonObject{["type"]="direct",["tag"]="direct",["domain_resolver"]=bootstrap!=null&&bootstrap.ContainsKey(new Uri(Api.Endpoint).Host)?"bootstrap":resolver}),
-            ["route"]=new JsonObject{["auto_detect_interface"]=true,["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},
+            ["outbounds"]=new JsonArray(proxy,direct),
+            ["route"]=new JsonObject{["auto_detect_interface"]=string.IsNullOrEmpty(uplink),["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},
             ["experimental"]=new JsonObject{["clash_api"]=new JsonObject{["external_controller"]="127.0.0.1:"+port,["secret"]=secret}}
         };
     }

@@ -33,6 +33,13 @@ internal static class Program {
    var bootConfig=Profiles.Build(profile,true,19707,"fixture-only",0,"","system",19708,bootstrap);
    if(bootConfig["outbounds"]?[0]?["domain_resolver"]?.ToString()!="bootstrap")throw new Exception("bootstrap resolver");
    if(args.Length>0){File.WriteAllText(Path.Combine(args[0],"bootstrap.json"),bootConfig.ToJsonString());File.WriteAllText(Path.Combine(args[0],"xray-bootstrap.json"),nativeConfig.ToJsonString());}
+   var fixedTun=Profiles.Build(profile,true,19710,"fixture-only",0,"","mixed",19711,bootstrap,"TestUplink","TestLoopback");
+   if(fixedTun["route"]?["auto_detect_interface"]?.GetValue<bool>()!=false||fixedTun["outbounds"]?[0]?["bind_interface"]?.ToString()!="TestUplink"||fixedTun["outbounds"]?[1]?["bind_interface"]?.ToString()!="TestUplink")throw new Exception("fixed uplink");
+   var bridge=Profiles.Build(native,true,19712,"fixture-only",19713,"fixture-password","mixed",19714,bootstrap,"TestUplink","TestLoopback");
+   if(bridge["outbounds"]?[0]?["bind_interface"]?.ToString()!="TestLoopback"||bridge["outbounds"]?[0]?["inet4_bind_address"]?.ToString()!="127.0.0.1")throw new Exception("loopback routing");
+   var fixedXray=XrayProfiles.Build(fallback[1],19715,"fixture-password",bootstrap,"TestUplink");
+   if(fixedXray["outbounds"]?[0]?["streamSettings"]?["sockopt"]?["interface"]?.ToString()!="TestUplink")throw new Exception("Xray uplink");
+   if(args.Length>0){File.WriteAllText(Path.Combine(args[0],"fixed-tun.json"),fixedTun.ToJsonString());File.WriteAllText(Path.Combine(args[0],"fixed-bridge.json"),bridge.ToJsonString());File.WriteAllText(Path.Combine(args[0],"fixed-xray.json"),fixedXray.ToJsonString());}
    Console.WriteLine("PROFILE_TESTS_OK");
  }
 }

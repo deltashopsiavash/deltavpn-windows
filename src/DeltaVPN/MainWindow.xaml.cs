@@ -136,6 +136,7 @@ public partial class MainWindow:Window {
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         request.CancelAfter(TimeSpan.FromSeconds(150));connectAttempt=request;Render();
         string stage="ACCOUNT";
+        try{System.IO.File.Delete(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt"));}catch{}
         Say(T("در حال بررسی اشتراک و اتصال…","Verifying subscription and connecting…"));
         try{
             var fresh=await api.Session(token,request.Token);Apply(fresh,true);
@@ -144,14 +145,16 @@ public partial class MainWindow:Window {
             if(p==null)throw new InvalidOperationException("NO_PROFILE");
             selected=p;
             string failureCode="SERVER_UNREACHABLE";int ping=-1;Profile? working=null;
+            var trace=new System.Collections.Generic.List<string>();
             foreach(var candidate in Profiles.Alternatives(p)){
                 request.Token.ThrowIfCancellationRequested();
                 try{
                     stage="BOOTSTRAP_DNS";
                     var bootstrap=await Engine.Bootstrap(candidate,request.Token);
+                    stage="UPLINK";var uplink=Engine.FindUplink(candidate,bootstrap);
                     stage="PROXY_PREFLIGHT";
                     Say(T("در حال بررسی ارتباط واقعی با سرور…","Checking real server connectivity…"));
-                    await engine.Start(candidate,false,request.Token,bootstrap:bootstrap);
+                    await engine.Start(candidate,false,request.Token,bootstrap:bootstrap,uplink:uplink);
                     ping=await engine.Ping(request.Token);
                     if(ping<=0)throw new InvalidOperationException(engine.Failure is {Length:>0} why?why:"SERVER_UNREACHABLE");
                     engine.Stop();
@@ -160,7 +163,7 @@ public partial class MainWindow:Window {
                         try{
                             stage="TUN_START";
                             Say(T("سرور پاسخ داد؛ در حال راه‌اندازی تونل ویندوز…","Server responded; starting Windows tunnel…"));
-                            await engine.Start(candidate,true,request.Token,stack,bootstrap);
+                            await engine.Start(candidate,true,request.Token,stack,bootstrap,uplink);
                             stage="GUARD";
                             int guard=await NetworkGuard.Run("status",request.Token);
                             if(guard==0){if(await NetworkGuard.Run("on",request.Token)!=0||await NetworkGuard.Run("status",request.Token)!=0)throw new InvalidOperationException("GUARD_REBIND");}
@@ -168,17 +171,17 @@ public partial class MainWindow:Window {
                             guardKnown=true;guardActive=guard==0;
                             stage="TUN_VERIFY";
                             Say(T("در حال بررسی عبور اینترنت از تونل…","Verifying internet through the tunnel…"));
-                            if(await engine.Ping(request.Token)<=0)throw new InvalidOperationException("PROXY_AFTER_TUN");
+                            if(await engine.Ping(request.Token)<=0)throw new InvalidOperationException(engine.Failure is {Length:>0} reason?"POST_TUN_"+reason:"PROXY_AFTER_TUN");
                             if(await engine.VerifyTunnel(request.Token)<=0)throw new InvalidOperationException("TUN_TRAFFIC_FAILED");
                             if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("TUN_NOT_READY");
                             working=candidate;break;
                         }catch(Exception ex)when(!request.IsCancellationRequested){
-                            failureCode=SafeCode(ex,stage);engine.Stop();
+                            failureCode=SafeCode(ex,stage);trace.Add((candidate.Xray==null?"sing-box":"Xray")+" / "+stack+" / "+stage+" / "+failureCode);WriteDiagnostic(string.Join("\n",trace));engine.Stop();
                         }
                     }
                     if(working!=null)break;
                 }catch(Exception ex)when(!request.IsCancellationRequested){
-                    failureCode=SafeCode(ex,stage);engine.Stop();
+                    failureCode=SafeCode(ex,stage);trace.Add((candidate.Xray==null?"sing-box":"Xray")+" / preflight / "+stage+" / "+failureCode);WriteDiagnostic(string.Join("\n",trace));engine.Stop();
                 }
             }
             request.Token.ThrowIfCancellationRequested();
@@ -189,7 +192,7 @@ public partial class MainWindow:Window {
             ServerList.Items.Refresh();Say(T("اتصال و عبور اینترنت تأیید شد","Connected; tunnel traffic verified"));
         }catch(ApiException ex)when(ex.Revoked){Reset();}
         catch(OperationCanceledException){Stop();Say(T("درخواست اتصال لغو شد یا مهلت آن پایان یافت","Connection cancelled or timed out"));}
-        catch(Exception ex){Stop();connectFailed=true;string code=SafeCode(ex,stage);Say(T("اتصال ناموفق: ","Connection failed: ")+code);WriteDiagnostic(code);}
+        catch(Exception ex){Stop();connectFailed=true;string code=SafeCode(ex,stage);Say(T("اتصال ناموفق: ","Connection failed: ")+code);if(!System.IO.File.Exists(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt")))WriteDiagnostic(code);}
         finally{connectAttempt=null;busy=false;if(!closing){Render();await RefreshGuard();}}
     }
     static string SafeCode(Exception ex,string stage){
@@ -214,7 +217,7 @@ public partial class MainWindow:Window {
                 foreach(var r in rows.ToArray()){
                     if(deadline.IsCancellationRequested)break;int ms=-1;
                     foreach(var candidate in Profiles.Alternatives(r.Profile)){
-                        using var probe=new Engine();try{var bootstrap=await Engine.Bootstrap(candidate,deadline.Token);await probe.Start(candidate,false,deadline.Token,bootstrap:bootstrap);ms=await probe.Ping(deadline.Token);if(ms>0)break;}catch{if(deadline.IsCancellationRequested)break;}
+                        using var probe=new Engine();try{var bootstrap=await Engine.Bootstrap(candidate,deadline.Token);await probe.Start(candidate,false,deadline.Token,bootstrap:bootstrap,uplink:Engine.FindUplink(candidate,bootstrap));ms=await probe.Ping(deadline.Token);if(ms>0)break;}catch{if(deadline.IsCancellationRequested)break;}
                     }
                     r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");r.Latency=ms;ServerList.Items.Refresh();
                     if(ms>0&&ms<bestTime){bestTime=ms;best=r.Profile;}

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
+using System.Collections.Generic;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -18,6 +20,7 @@ internal sealed class Engine : IDisposable {
     private Process? process;private SafeFileHandle? job;private HttpClient? http,probeHttp;private int port,mixedPort;
     private string lastFailure="";
     private bool tunnel;
+    internal sealed record Uplink(string Name,string Loopback);
     internal string Failure=>Volatile.Read(ref lastFailure);
     static readonly string[] HealthUrls={"https://www.gstatic.com/generate_204","https://cp.cloudflare.com/generate_204","https://www.microsoft.com/favicon.ico"};
     private string? temp,xrayTemp;
@@ -27,7 +30,7 @@ internal sealed class Engine : IDisposable {
     public bool Running=>process is {HasExited:false}&&(xray==null||!xray.HasExited);
     public static string Binary=>Path.Combine(AppContext.BaseDirectory,"core","sing-box.exe");
     static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();int p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
-    public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed",System.Text.Json.Nodes.JsonObject? bootstrap=null){
+    public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed",System.Text.Json.Nodes.JsonObject? bootstrap=null,Uplink? uplink=null){
         Stop();tunnel=tun;if(!File.Exists(Binary))throw new InvalidOperationException("ENGINE_MISSING");
         Directory.CreateDirectory(SessionStore.Root);temp=Path.Combine(SessionStore.Root,"config-"+Guid.NewGuid().ToString("N")+".json");
         port=Port();mixedPort=Port();while(mixedPort==port)mixedPort=Port();string secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));lastFailure="";
@@ -37,7 +40,7 @@ internal sealed class Engine : IDisposable {
                 if(!File.Exists(XrayBinary))throw new InvalidOperationException("Xray engine missing");
                 xp=Port();while(xp==port||xp==mixedPort)xp=Port();xpass=Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
                 xrayTemp=Path.Combine(SessionStore.Root,"xray-"+Guid.NewGuid().ToString("N")+".json");
-                File.WriteAllText(xrayTemp,XrayProfiles.Build(profile,xp,xpass,bootstrap).ToJsonString());
+                File.WriteAllText(xrayTemp,XrayProfiles.Build(profile,xp,xpass,bootstrap,uplink?.Name).ToJsonString());
                 using(var test=Process.Start(InfoFor(XrayBinary,"run","-test","-c",xrayTemp))??throw new InvalidOperationException()){
                     try{await test.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{test.Kill(true);}catch{}throw;}
                     if(test.ExitCode!=0)throw new InvalidOperationException("XRAY_CONFIG_REJECTED");
@@ -55,7 +58,7 @@ internal sealed class Engine : IDisposable {
                 }
                 if(!ready)throw new TimeoutException("XRAY_NOT_READY");
             }
-            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass,stack,mixedPort,bootstrap).ToJsonString());
+            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass,stack,mixedPort,bootstrap,uplink?.Name,uplink?.Loopback).ToJsonString());
             var check=Info("check","-c",temp);using(var p=Process.Start(check)??throw new InvalidOperationException()){
                 try{await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{p.Kill(true);}catch{}throw;}
                 if(p.ExitCode!=0)throw new InvalidOperationException("SING_CONFIG_REJECTED");
@@ -131,6 +134,27 @@ internal sealed class Engine : IDisposable {
     }
     // Resolve control-plane and outer proxy names BEFORE installing strict TUN DNS rules.
     // Preserve TLS hostnames; use these addresses only as a bootstrap DNS cache.
+    // Discover the interface Windows actually routes the remote server through before TUN exists.
+    // UDP Connect selects a local source address without sending a datagram.
+    public static Uplink FindUplink(Profile profile,System.Text.Json.Nodes.JsonObject bootstrap){
+        var interfaces=NetworkInterface.GetAllNetworkInterfaces();
+        var loop=interfaces.FirstOrDefault(n=>n.NetworkInterfaceType==NetworkInterfaceType.Loopback&&n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.Equals(IPAddress.Loopback)));
+        if(loop==null)throw new InvalidOperationException("LOOPBACK_INTERFACE");
+        foreach(var host in Profiles.RemoteHosts(profile).Distinct(StringComparer.OrdinalIgnoreCase)){
+            IEnumerable<string?> values=IPAddress.TryParse(host,out _)?new[]{host}:bootstrap[host] is System.Text.Json.Nodes.JsonArray arr?arr.Select(v=>v?.ToString()):Array.Empty<string?>();
+            foreach(var value in values.OrderBy(v=>IPAddress.TryParse(v,out var addr)&&addr.AddressFamily==AddressFamily.InterNetwork?0:1)){
+                if(!IPAddress.TryParse(value,out var remote)||IPAddress.IsLoopback(remote))continue;
+                try{
+                    using var socket=new Socket(remote.AddressFamily,SocketType.Dgram,ProtocolType.Udp);
+                    socket.Connect(new IPEndPoint(remote,443));
+                    if(socket.LocalEndPoint is not IPEndPoint local)continue;
+                    var nic=interfaces.FirstOrDefault(n=>n.OperationalStatus==OperationalStatus.Up&&n.NetworkInterfaceType!=NetworkInterfaceType.Loopback&&!n.Name.Equals("DeltaVPN",StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.Equals(local.Address)));
+                    if(nic!=null)return new Uplink(nic.Name,loop.Name);
+                }catch(SocketException){}
+            }
+        }
+        throw new InvalidOperationException("UPLINK_NOT_FOUND");
+    }
     public static async Task<System.Text.Json.Nodes.JsonObject> Bootstrap(Profile p,CancellationToken ct){
         var result=new System.Text.Json.Nodes.JsonObject();
         foreach(var host in Profiles.BootstrapHosts(p).Distinct(StringComparer.OrdinalIgnoreCase)){

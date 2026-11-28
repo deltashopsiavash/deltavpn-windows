@@ -51,6 +51,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Probe config validation failed" }
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/mixed.json
           if ($LASTEXITCODE -ne 0) { throw "Authenticated probe config validation failed" }
+          foreach ($fixture in @("fixed-tun","fixed-bridge")) {
+            & artifacts/publish/core/sing-box.exe check -c "artifacts/fixtures/$fixture.json"
+            if ($LASTEXITCODE -ne 0) { throw "Explicit interface configuration failed: $fixture" }
+          }
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/bootstrap.json
           if ($LASTEXITCODE -ne 0) { throw "Bootstrap DNS configuration failed" }
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/tun.json
@@ -63,6 +67,8 @@ jobs:
           if (!$xray) { throw "Xray missing" }
           New-Item artifacts/publish/core/xray -ItemType Directory -Force | Out-Null
           Copy-Item "$($xray.DirectoryName)/*" artifacts/publish/core/xray -Recurse -Force
+          & artifacts/publish/core/xray/xray.exe run -test -c artifacts/fixtures/fixed-xray.json
+          if ($LASTEXITCODE -ne 0) { throw "Explicit Xray uplink configuration failed" }
           & artifacts/publish/core/xray/xray.exe run -test -c artifacts/fixtures/xray-bootstrap.json
           if ($LASTEXITCODE -ne 0) { throw "Xray bootstrap configuration failed" }
           & artifacts/publish/core/xray/xray.exe run -test -c artifacts/fixtures/xray.json
@@ -90,7 +96,7 @@ jobs:
       - name: Package portable archive and installer
         shell: pwsh
         run: |
-          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.3-x64.zip -Force
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.4-x64.zip -Force
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" } }
           & $iscc installer/DeltaVPN.iss
@@ -102,23 +108,23 @@ jobs:
       - name: Test portable ZIP integrity
         shell: pwsh
         run: |
-          python -m zipfile -t artifacts/DeltaVPN-Windows-0.1.3-x64.zip
+          python -m zipfile -t artifacts/DeltaVPN-Windows-0.1.4-x64.zip
           if ($LASTEXITCODE -ne 0) { throw "Portable ZIP integrity test failed" }
       - name: Upload installer only
         uses: actions/upload-artifact@v4
         with:
-          name: DeltaVPN-Setup-0.1.3-x64-preview
+          name: DeltaVPN-Setup-0.1.4-x64-preview
           path: |
-            artifacts/DeltaVPN-Setup-0.1.3-x64.exe
-            artifacts/DeltaVPN-Setup-0.1.3-x64.exe.sha256
+            artifacts/DeltaVPN-Setup-0.1.4-x64.exe
+            artifacts/DeltaVPN-Setup-0.1.4-x64.exe.sha256
           compression-level: 0
           if-no-files-found: error
       - name: Upload portable only
         uses: actions/upload-artifact@v4
         with:
-          name: DeltaVPN-Portable-0.1.3-x64-preview
+          name: DeltaVPN-Portable-0.1.4-x64-preview
           path: |
-            artifacts/DeltaVPN-Windows-0.1.3-x64.zip
-            artifacts/DeltaVPN-Windows-0.1.3-x64.zip.sha256
+            artifacts/DeltaVPN-Windows-0.1.4-x64.zip
+            artifacts/DeltaVPN-Windows-0.1.4-x64.zip.sha256
           compression-level: 0
           if-no-files-found: error

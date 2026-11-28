@@ -87,8 +87,14 @@ internal static class XrayProfiles {
             return new(D(u.Fragment.TrimStart('#')) is {Length:>0} name?name:scheme,raw,new JsonObject(),outbound);
         }catch{return null;}
     }
-    static JsonObject BootstrappedOutbound(Profile profile,JsonObject? bootstrap){
+    static JsonObject BootstrappedOutbound(Profile profile,JsonObject? bootstrap,string? uplink){
         var o=profile.Xray!.DeepClone().AsObject();
+        if(!string.IsNullOrEmpty(uplink)){
+            if(o["streamSettings"] is not JsonObject)o["streamSettings"]=new JsonObject();
+            var stream=o["streamSettings"]!.AsObject();
+            if(stream["sockopt"] is not JsonObject)stream["sockopt"]=new JsonObject();
+            stream["sockopt"]!["interface"]=uplink;
+        }
         if(bootstrap==null||o["settings"] is not JsonObject settings)return o;
         // The original domain remains the TLS/Reality identity. Pin only the actual server dial address.
         foreach(var key in new[]{"vnext","servers"})if(settings[key] is JsonArray arr)
@@ -114,10 +120,10 @@ internal static class XrayProfiles {
             }
         return o;
     }
-    public static JsonObject Build(Profile profile,int port,string password,JsonObject? bootstrap=null)=>new(){
+    public static JsonObject Build(Profile profile,int port,string password,JsonObject? bootstrap=null,string? uplink=null)=>new(){
         ["log"]=new JsonObject{["loglevel"]="warning"},
         ["dns"]=new JsonObject{["hosts"]=bootstrap?.DeepClone()??new JsonObject(),["servers"]=new JsonArray("localhost")},
         ["inbounds"]=new JsonArray(new JsonObject{["listen"]="127.0.0.1",["port"]=port,["protocol"]="socks",["settings"]=new JsonObject{["auth"]="password",["accounts"]=new JsonArray(new JsonObject{["user"]="delta",["pass"]=password}),["udp"]=true}}),
-        ["outbounds"]=new JsonArray(BootstrappedOutbound(profile,bootstrap))
+        ["outbounds"]=new JsonArray(BootstrappedOutbound(profile,bootstrap,uplink))
     };
 }
