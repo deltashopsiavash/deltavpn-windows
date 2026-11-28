@@ -11,6 +11,8 @@ internal sealed record Profile(string Name,string Raw,JsonObject Outbound) {
 }
 internal static class Profiles {
     static string Decode(string s)=>Uri.UnescapeDataString(s);
+    // Fail closed on any unrecognized request to relax certificate validation.
+    static bool RequestsInsecure(string value)=>!string.IsNullOrWhiteSpace(value)&&!new[]{"0","false","no","off"}.Contains(value.Trim(),StringComparer.OrdinalIgnoreCase);
     static Dictionary<string,string> Query(string q)=>q.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Split('=',2)).ToDictionary(x=>Decode(x[0]),x=>x.Length==2?Decode(x[1]):"",StringComparer.OrdinalIgnoreCase);
     static string B64(string s){s=s.Replace('-','+').Replace('_','/');return Encoding.UTF8.GetString(Convert.FromBase64String(s.PadRight((s.Length+3)/4*4,'=')));}
     public static Profile? Parse(string raw) {
@@ -19,6 +21,7 @@ internal static class Profiles {
             if(raw.StartsWith("vmess://",StringComparison.OrdinalIgnoreCase)){
                 var j=JsonNode.Parse(B64(raw[8..]))!.AsObject();
                 string G(string k,string d="")=>j[k]?.ToString()??d;
+                if(j.Any(kv=>(kv.Key.Equals("allowInsecure",StringComparison.OrdinalIgnoreCase)||kv.Key.Equals("insecure",StringComparison.OrdinalIgnoreCase))&&RequestsInsecure(kv.Value?.ToString()??"")))return null;
                 if(!int.TryParse(G("port"),out int port)||port is <1 or >65535||!Guid.TryParse(G("id"),out _))return null;
                 var o=new JsonObject {["type"]="vmess",["tag"]="proxy",["server"]=G("add"),["server_port"]=port,["uuid"]=G("id"),["security"]=G("scy","auto"),["alter_id"]=int.Parse(G("aid","0"))};
                 if(string.IsNullOrWhiteSpace(G("add")))return null;
@@ -45,7 +48,7 @@ internal static class Profiles {
                 default:return null;
             }
             var security=Q("security",scheme is "trojan" or "hysteria2" or "hy2"?"tls":"none");
-            if(Q("allowInsecure")=="1"||Q("insecure")=="1")return null;
+            if(RequestsInsecure(Q("allowInsecure"))||RequestsInsecure(Q("insecure")))return null;
             if(security is "tls" or "reality") {
                 if(security=="reality"&&Q("pbk")=="")return null;
                 outb["tls"]=Tls(Q("sni",u.IdnHost),Q("fp"),security=="reality"?Q("pbk"):"",Q("sid"),Q("alpn"));

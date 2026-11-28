@@ -7,7 +7,14 @@ internal static class Program {
    var profile=Profiles.Parse(sample)??throw new Exception("VLESS rejected");
    if(profile.Name!="Germany"||profile.Outbound["transport"]?["path"]?.ToString()!="/ws")throw new Exception("VLESS mapping");
    if(Profiles.Parse(sample.Replace("type=ws","type=xhttp"))!=null)throw new Exception("unsupported transport accepted");
-   if(Profiles.Parse(sample+"&allowInsecure=1")!=null)throw new Exception("insecure TLS accepted");
+   // Query options precede the URI fragment. A fragment is only the display name.
+   foreach(var option in new[]{"allowInsecure=1","allowInsecure=true","insecure=1","insecure=True","allowInsecure=yes"}){
+     if(Profiles.Parse(sample.Replace("#Germany","&"+option+"#Germany"))!=null)throw new Exception("insecure TLS accepted: "+option);
+   }
+   if(Profiles.Parse(sample.Replace("#Germany","&allowInsecure=0#Germany"))==null)throw new Exception("secure TLS rejected");
+   if(Profiles.Parse(sample+"&allowInsecure=1")?.Name!="Germany&allowInsecure=1")throw new Exception("fragment handling");
+   var vmess=new JsonObject{["add"]="example.com",["port"]="443",["id"]="11111111-1111-4111-8111-111111111111",["net"]="tcp",["tls"]="tls",["allowInsecure"]=true};
+   if(Profiles.Parse("vmess://"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(vmess.ToJsonString())))!=null)throw new Exception("insecure VMess accepted");
    if(Profiles.Parse("trojan://example@example.com:443?security=tls#Test")==null)throw new Exception("trojan rejected");
    var reality=Profiles.Parse("vless://11111111-1111-4111-8111-111111111111@example.com:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=1234&fp=chrome&flow=xtls-rprx-vision#Test");
    if(reality?.Outbound["tls"]?["reality"]?["enabled"]?.GetValue<bool>()!=true)throw new Exception("Reality rejected");
