@@ -1,4 +1,4 @@
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 [Setup]
 AppId=DeltaVPN.Desktop
 AppName=Delta VPN Desktop
@@ -14,6 +14,7 @@ PrivilegesRequired=admin
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\DeltaVPN\DeltaVPN.ico
 UninstallDisplayIcon={app}\DeltaVPN.exe
 CloseApplications=yes
 RestartApplications=no

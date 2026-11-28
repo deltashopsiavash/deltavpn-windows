@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Generate original Delta app and installer icon
+        shell: pwsh
+        run: |
+          python -m pip install pillow==12.1.1 aggdraw==1.4.1
+          if ($LASTEXITCODE -ne 0) { throw "Icon dependency installation failed" }
+          python scripts/make-icon.py
+          if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
       - name: Build and run profile tests
         shell: pwsh
         run: |
@@ -44,11 +51,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Probe config validation failed" }
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/tun.json
           if ($LASTEXITCODE -ne 0) { throw "TUN config validation failed" }
+          $xrayZip = "$env:RUNNER_TEMP/xray.zip"
+          Invoke-WebRequest "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" -OutFile $xrayZip
+          if ((Get-FileHash $xrayZip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d') { throw "Xray digest mismatch" }
+          Expand-Archive $xrayZip "$env:RUNNER_TEMP/xray" -Force
+          $xray=Get-ChildItem "$env:RUNNER_TEMP/xray" -Recurse -Filter xray.exe | Select-Object -First 1
+          if (!$xray) { throw "Xray missing" }
+          New-Item artifacts/publish/core/xray -ItemType Directory -Force | Out-Null
+          Copy-Item "$($xray.DirectoryName)/*" artifacts/publish/core/xray -Recurse -Force
+          & artifacts/publish/core/xray/xray.exe run -test -c artifacts/fixtures/xray.json
+          if ($LASTEXITCODE -ne 0) { throw "Xray fixture validation failed" }
+          & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/bridge.json
+          if ($LASTEXITCODE -ne 0) { throw "TUN bridge validation failed" }
           Copy-Item THIRD-PARTY.md artifacts/publish/
       - name: Package portable archive and installer
         shell: pwsh
         run: |
-          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.0-x64.zip -Force
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.1-x64.zip -Force
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" } }
           & $iscc installer/DeltaVPN.iss
@@ -59,7 +78,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: DeltaVPN-Windows-0.1.0-unsigned-preview
+          name: DeltaVPN-Windows-0.1.1-unsigned-preview
           path: |
             artifacts/*.exe
             artifacts/*.zip

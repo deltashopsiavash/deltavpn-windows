@@ -10,7 +10,8 @@ internal static class XrayProfiles {
             if(kv.Key.Equals("allowInsecure",StringComparison.OrdinalIgnoreCase)||kv.Key.Equals("insecure",StringComparison.OrdinalIgnoreCase)){
                 if(kv.Value!=null&&!new[]{"false","0","no","off",""}.Contains(kv.Value.ToString().Trim(),StringComparer.OrdinalIgnoreCase))return true;
             }
-            if(kv.Key is "proxySettings" or "sockopt" or "dialerProxy" or "downloadSettings")return true;
+            if(kv.Key is "proxySettings" or "dialerProxy" or "downloadSettings")return true;
+            if(kv.Key=="sockopt"&&(kv.Value is not JsonObject opt||opt.Any(x=>!new[]{"tcpFastOpen","tcpKeepAliveIdle","tcpKeepAliveInterval","tcpNoDelay","domainStrategy","tcpUserTimeout","tcpMptcp","tcpWindowClamp","tcpMaxSeg"}.Contains(x.Key))))return true;
             if(Unsafe(kv.Value))return true;
         }else if(n is JsonArray arr)foreach(var item in arr)if(Unsafe(item))return true;
         return false;

@@ -25,7 +25,7 @@ public partial class MainWindow:Window {
     string T(string fa,string en)=>english?en:fa;
     public MainWindow(){
         InitializeComponent();if(!firstInstance){Loaded+=(_,_)=>Close(); }
-        tray=new Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Shield,Text="Delta VPN",Visible=firstInstance};
+        tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Shield,Text="Delta VPN",Visible=firstInstance};
         var menu=new Forms.ContextMenuStrip();menu.Items.Add("Open",null,(_,_)=>Dispatcher.Invoke(ShowWindow));menu.Items.Add("Connect / Disconnect",null,(_,_)=>Dispatcher.Invoke(async()=>await Toggle()));menu.Items.Add("Exit",null,(_,_)=>Dispatcher.Invoke(()=>{closing=true;Close();}));tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowWindow);
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};IsVisibleChanged+=(_,_)=>{if(IsVisible)Power.Resume();else Power.Pause();};
         Loaded+=async(_,_)=>{if(!firstInstance)return;tick.Tick+=Tick;tick.Start();await Contacts();token=SessionStore.Read();if(token!=null)await Restore();};

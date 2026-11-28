@@ -6,7 +6,12 @@ internal static class Program {
    var sample="vless://11111111-1111-4111-8111-111111111111@example.com:443?security=tls&type=ws&host=example.com&path=%2Fws#Germany";
    var profile=Profiles.Parse(sample)??throw new Exception("VLESS rejected");
    if(profile.Name!="Germany"||profile.Outbound["transport"]?["path"]?.ToString()!="/ws")throw new Exception("VLESS mapping");
-   if(Profiles.Parse(sample.Replace("type=ws","type=xhttp"))!=null)throw new Exception("unsupported transport accepted");
+   var xhttp=Profiles.Parse(sample.Replace("type=ws","type=xhttp"))??throw new Exception("XHTTP rejected");
+   if(xhttp.Xray?["streamSettings"]?["xhttpSettings"]?["path"]?.ToString()!="/ws")throw new Exception("XHTTP mapping");
+   if(Profiles.Parse(sample.Replace("type=ws","type=unknown"))!=null)throw new Exception("unsupported transport accepted");
+   var json=new JsonObject{["remarks"]="Test JSON",["inbounds"]=new JsonArray(),["routing"]=new JsonObject(),["outbounds"]=new JsonArray(xhttp.Xray!.DeepClone(),new JsonObject{["protocol"]="freedom","tag"]="direct"})};
+   var native=Profiles.Parse(json.ToJsonString())??throw new Exception("JSON rejected");
+   if(native.Name!="Test JSON"||native.Xray==null)throw new Exception("JSON mapping");
    // Query options precede the URI fragment. A fragment is only the display name.
    foreach(var option in new[]{"allowInsecure=1","allowInsecure=true","insecure=1","insecure=True","allowInsecure=yes"}){
      if(Profiles.Parse(sample.Replace("#Germany","&"+option+"#Germany"))!=null)throw new Exception("insecure TLS accepted: "+option);
@@ -18,7 +23,7 @@ internal static class Program {
    if(Profiles.Parse("trojan://example@example.com:443?security=tls#Test")==null)throw new Exception("trojan rejected");
    var reality=Profiles.Parse("vless://11111111-1111-4111-8111-111111111111@example.com:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=1234&fp=chrome&flow=xtls-rprx-vision#Test");
    if(reality?.Outbound["tls"]?["reality"]?["enabled"]?.GetValue<bool>()!=true)throw new Exception("Reality rejected");
-   if(args.Length>0){Directory.CreateDirectory(args[0]);File.WriteAllText(Path.Combine(args[0],"probe.json"),Profiles.Build(profile,false,19701,"fixture-only").ToJsonString());File.WriteAllText(Path.Combine(args[0],"tun.json"),Profiles.Build(profile,true,19702,"fixture-only").ToJsonString());}
+   if(args.Length>0){Directory.CreateDirectory(args[0]);File.WriteAllText(Path.Combine(args[0],"probe.json"),Profiles.Build(profile,false,19701,"fixture-only").ToJsonString());File.WriteAllText(Path.Combine(args[0],"tun.json"),Profiles.Build(profile,true,19702,"fixture-only").ToJsonString());File.WriteAllText(Path.Combine(args[0],"xray.json"),XrayProfiles.Build(native,19703,"fixture-only-password").ToJsonString());File.WriteAllText(Path.Combine(args[0],"bridge.json"),Profiles.Build(native,true,19704,"fixture-only",19703,"fixture-only-password").ToJsonString());}
    Console.WriteLine("PROFILE_TESTS_OK");
  }
 }
