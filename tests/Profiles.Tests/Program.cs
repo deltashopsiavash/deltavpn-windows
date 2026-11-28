@@ -9,7 +9,7 @@ internal static class Program {
    var xhttp=Profiles.Parse(sample.Replace("type=ws","type=xhttp"))??throw new Exception("XHTTP rejected");
    if(xhttp.Xray?["streamSettings"]?["xhttpSettings"]?["path"]?.ToString()!="/ws")throw new Exception("XHTTP mapping");
    if(Profiles.Parse(sample.Replace("type=ws","type=unknown"))!=null)throw new Exception("unsupported transport accepted");
-   var json=new JsonObject{["remarks"]="Test JSON",["inbounds"]=new JsonArray(),["routing"]=new JsonObject(),["outbounds"]=new JsonArray(xhttp.Xray!.DeepClone(),new JsonObject{["protocol"]="freedom","tag"]="direct"})};
+   var json=new JsonObject{["remarks"]="Test JSON",["inbounds"]=new JsonArray(),["routing"]=new JsonObject(),["outbounds"]=new JsonArray(xhttp.Xray!.DeepClone(),new JsonObject{["protocol"]="freedom",["tag"]="direct"})};
    var native=Profiles.Parse(json.ToJsonString())??throw new Exception("JSON rejected");
    if(native.Name!="Test JSON"||native.Xray==null)throw new Exception("JSON mapping");
    // Query options precede the URI fragment. A fragment is only the display name.
