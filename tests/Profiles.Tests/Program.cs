@@ -46,6 +46,15 @@ internal static class Program {
    if(remote?["server"]?.ToString()!="8.8.8.8"||remote?["detour"]?.ToString()!="proxy"||remote?["tls"]?["server_name"]?.ToString()!="dns.google")throw new Exception("encrypted DNS fallback");
    if(!webTun["route"]!["rules"]!.AsArray().Any(r=>r?["action"]?.ToString()=="reject"&&r?["network"]?.ToString()=="udp"))throw new Exception("QUIC compatibility");
    if(args.Length>0)File.WriteAllText(Path.Combine(args[0],"web-tun.json"),webTun.ToJsonString());
+   var dns=webTun["dns"]!.AsObject();
+   if(dns["strategy"]?.ToString()!="ipv4_only")throw new Exception("TUN IPv4 strategy");
+   var aaaa=dns["rules"]![0]!;
+   if(aaaa["query_type"]?[0]?.ToString()!="AAAA"||aaaa["action"]?.ToString()!="predefined"||aaaa["rcode"]?.ToString()!="NOERROR"||aaaa["answer"]!.AsArray().Count!=0)throw new Exception("AAAA empty response");
+   var route=webTun["route"]!["rules"]!.AsArray();
+   if(route[0]?["action"]?.ToString()!="hijack-dns"||route[1]?["ip_version"]?.GetValue<int>()!=6||route[1]?["action"]?.ToString()!="reject"||route[1]?["no_drop"]?.GetValue<bool>()!=true)throw new Exception("IPv6 rejected before sniff, DNS preserved");
+   if(webTun["inbounds"]?[0]?["address"]?[1]?.ToString()!="fdfe:dcba:9876::1/126"||webTun["inbounds"]?[0]?["strict_route"]?.GetValue<bool>()!=true||webTun["inbounds"]?[0]?["auto_route"]?.GetValue<bool>()!=true)throw new Exception("IPv6 capture removed");
+   var preflight=Profiles.Build(profile,false,19718,"fixture-only",mixedPort:19719,bootstrap:bootstrap);
+   if(preflight["dns"]?["strategy"]?.ToString()!="prefer_ipv4"||preflight["dns"]!["rules"]!.AsArray().Any(r=>r?["query_type"]!=null))throw new Exception("outer preflight changed");
    Console.WriteLine("PROFILE_TESTS_OK");
  }
 }

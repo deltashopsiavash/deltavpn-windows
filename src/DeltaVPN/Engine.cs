@@ -29,6 +29,9 @@ internal sealed class Engine : IDisposable {
     public static string XrayBinary=>Path.Combine(AppContext.BaseDirectory,"core","xray","xray.exe");
     public bool Running=>process is {HasExited:false}&&(xray==null||!xray.HasExited);
     public static string Binary=>Path.Combine(AppContext.BaseDirectory,"core","sing-box.exe");
+    [DllImport("dnsapi.dll",SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool DnsFlushResolverCache();
     static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();int p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
     public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed",System.Text.Json.Nodes.JsonObject? bootstrap=null,Uplink? uplink=null){
         Stop();tunnel=tun;if(!File.Exists(Binary))throw new InvalidOperationException("ENGINE_MISSING");
@@ -72,7 +75,7 @@ internal sealed class Engine : IDisposable {
             http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",secret);
             for(int i=0;i<40;i++){
                 ct.ThrowIfCancellationRequested();if(!Running)throw new InvalidOperationException(Volatile.Read(ref lastFailure) is {Length:>0} reason?reason:"ENGINE_EXIT");
-                try{using var ping=await http.GetAsync("/version",ct);if(ping.IsSuccessStatusCode&&(!tun||TunnelPresent())){DeleteConfig();if(xrayTemp!=null){try{File.Delete(xrayTemp);}catch{}xrayTemp=null;}return;}}catch(HttpRequestException){}
+                try{using var ping=await http.GetAsync("/version",ct);if(ping.IsSuccessStatusCode&&(!tun||TunnelPresent())){if(tun){try{DnsFlushResolverCache();}catch{}}DeleteConfig();if(xrayTemp!=null){try{File.Delete(xrayTemp);}catch{}xrayTemp=null;}return;}}catch(HttpRequestException){}
                 await Task.Delay(200,ct);
             }throw new TimeoutException(tun?"TUN_NOT_READY":"CONTROLLER_NOT_READY");
         }catch{Stop();throw;}
@@ -143,7 +146,9 @@ internal sealed class Engine : IDisposable {
             try{
                 var host=new Uri(url).Host;
                 var addresses=await Dns.GetHostAddressesAsync(host,ct).WaitAsync(TimeSpan.FromSeconds(6),ct);
-                if(addresses.Length==0)continue;dns=true;
+                if(!addresses.Any(x=>x.AddressFamily==AddressFamily.InterNetwork))continue;dns=true;
+                // Do not report web readiness while DNS still advertises the unsupported IPv6 path.
+                if(addresses.Any(x=>x.AddressFamily==AddressFamily.InterNetworkV6))return "WINDOWS_IPV6_DNS";
                 using var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);
                 if(!response.IsSuccessStatusCode)continue;
                 await using var body=await response.Content.ReadAsStreamAsync(ct);

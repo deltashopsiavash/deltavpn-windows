@@ -38,3 +38,7 @@ Determine the actual upstream adapter using the OS route to the server before TU
 
 ## 0.1.5 preview
 Connected power face and rings are green, failed red, pending blue. Display uses three actual one-second traffic samples, not fabricated traffic. Explicit native TUN DNS addresses and port-53 interception, encrypted in-tunnel Cloudflare/Google DNS per stack, MTU 1400, TCP fallback for browser QUIC (UDP/443 in TUN rejected; other UDP remains supported). Native DNS plus real HTTPS page body test after the interface-bound test. Existing Windows proxy configuration is reported, not overwritten. Browser-specific proxy or DNS settings can still affect browsing. Live tests on user's Windows required; no claim of complete leak testing.
+
+
+## 0.1.6 preview — IPv4 compatibility
+Chrome NetLog showed repeated EOF during TLS on IPv6, while the existing interface-bound health probe used IPv4. For TUN sessions only, use IPv4 DNS strategy and explicitly answer AAAA with empty NOERROR; preserve the IPv6 TUN address and strict routing, reject unsupported IPv6 before sniffing (DNS interception comes first), and flush Windows DNS cache after TUN readiness. Web verification requires an IPv4 DNS answer and rejects residual IPv6 answers for the probe site. Outer transport/preflight stays unchanged. IPv6-only sites are not supported in this preview. No OS-wide IPv6 disable, TLS weakening or direct IPv6 fallback. Static fixture tests verify configuration, not real-device traffic/leak behavior. Restart Chrome completely after upgrade to discard its own cache.

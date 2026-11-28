@@ -95,8 +95,11 @@ internal static class Profiles {
         var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["process_path"]=new JsonArray(Environment.ProcessPath??""),["outbound"]="direct"});
         if(tun){
             rules.Insert(0,new JsonObject{["inbound"]=new JsonArray("tun-in"),["port"]=new JsonArray(53),["action"]="hijack-dns"});
+            // Keep the IPv6 TUN route installed: unsupported IPv6 must not escape to the physical NIC.
+            // Reject before sniffing to make cached IPv6 connections fail promptly, rather than after ClientHello.
+            rules.Insert(1,new JsonObject{["inbound"]=new JsonArray("tun-in"),["ip_version"]=6,["action"]="reject",["method"]="default",["no_drop"]=true});
             // Browser compatibility: reject HTTP/3 UDP so browsers retry HTTPS over TCP.
-            rules.Insert(1,new JsonObject{["inbound"]=new JsonArray("tun-in"),["network"]="udp",["port"]=new JsonArray(443),["action"]="reject"});
+            rules.Insert(2,new JsonObject{["inbound"]=new JsonArray("tun-in"),["network"]="udp",["port"]=new JsonArray(443),["action"]="reject"});
         }
         if(xrayPort>0)rules.Insert(0,new JsonObject{["process_path"]=new JsonArray(System.IO.Path.Combine(AppContext.BaseDirectory,"core","xray","xray.exe")),["outbound"]="direct"});
         var proxy=xrayPort>0?new JsonObject{["type"]="socks",["tag"]="proxy",["server"]="127.0.0.1",["server_port"]=xrayPort,["version"]="5",["username"]="delta",["password"]=xrayPassword}:profile.Outbound.DeepClone();
@@ -116,6 +119,9 @@ internal static class Profiles {
             dnsRules.Insert(0,new JsonObject{["domain"]=new JsonArray(bootstrap.Select(x=>(JsonNode?)JsonValue.Create(x.Key)).ToArray()),["server"]="bootstrap"});
             if(xrayPort==0&&profile.Outbound["server"] is JsonValue address&&address.TryGetValue<string>(out var host)&&bootstrap.ContainsKey(host))proxy["domain_resolver"]="bootstrap";
         }
+        // Explicit empty NOERROR for AAAA, not NXDOMAIN or timeout: Windows/Chromium can use the A record.
+        // Apply only to the TUN; outer bootstrap IPs and preflight remain unchanged.
+        if(tun)dnsRules.Insert(0,new JsonObject{["query_type"]=new JsonArray("AAAA"),["action"]="predefined",["rcode"]="NOERROR",["answer"]=new JsonArray()});
         var inbounds=tun?new JsonArray(inbound):new JsonArray();
         if(mixedPort>0)inbounds.Add(new JsonObject{["type"]="mixed",["tag"]="health-in",["listen"]="127.0.0.1",["listen_port"]=mixedPort,["users"]=new JsonArray(new JsonObject{["username"]="delta",["password"]=secret})});
         var direct=new JsonObject{["type"]="direct",["tag"]="direct",["domain_resolver"]=bootstrap!=null&&bootstrap.ContainsKey(new Uri(Api.Endpoint).Host)?"bootstrap":resolver};
@@ -124,7 +130,7 @@ internal static class Profiles {
         // Every network outbound has an explicit interface; the SOCKS hop is loopback only.
         return new JsonObject {
             ["log"]=new JsonObject{["level"]="error",["timestamp"]=true},
-            ["dns"]=new JsonObject{["servers"]=dnsServers,["rules"]=dnsRules,["final"]="remote",["strategy"]="prefer_ipv4",["reverse_mapping"]=true},
+            ["dns"]=new JsonObject{["servers"]=dnsServers,["rules"]=dnsRules,["final"]="remote",["strategy"]=tun?"ipv4_only":"prefer_ipv4",["reverse_mapping"]=true},
             ["inbounds"]=inbounds,
             ["outbounds"]=new JsonArray(proxy,direct),
             ["route"]=new JsonObject{["auto_detect_interface"]=string.IsNullOrEmpty(uplink),["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},
