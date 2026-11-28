@@ -108,12 +108,17 @@ internal sealed class Engine : IDisposable {
     // Bind its TCP socket to the tunnel's own address; never fall back to the physical NIC.
     public async Task<int> VerifyTunnel(CancellationToken ct){
         if(!tunnel||!Running||!TunnelPresent())return -1;
+        var nic=System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n=>n.Name.Equals("DeltaVPN",StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.ToString()=="172.19.0.1"));
+        int index=nic?.GetIPProperties().GetIPv4Properties()?.Index??0;
+        if(index<=0)return -1;
         using var handler=new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(6)};
         handler.ConnectCallback=async (context,cancel)=>{
             var ips=await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host,cancel);
             foreach(var ip in ips.Where(x=>x.AddressFamily==AddressFamily.InterNetwork)){
                 var socket=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
                 try{
+                    // Windows IP_UNICAST_IF requires the index in network byte order.
+                    socket.SetSocketOption(SocketOptionLevel.IP,(SocketOptionName)31,IPAddress.HostToNetworkOrder(index));
                     socket.Bind(new IPEndPoint(IPAddress.Parse("172.19.0.1"),0));
                     await socket.ConnectAsync(new IPEndPoint(ip,context.DnsEndPoint.Port),cancel);
                     return new NetworkStream(socket,true);
