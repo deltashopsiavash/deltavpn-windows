@@ -37,7 +37,7 @@ public sealed class PowerControl:Button {
     public void Pause(){timer.Stop();}
     public void Resume()=>UpdateTimer();
     void UpdateTimer(){if(IsVisible&&IsLoaded&&(connected||changing)&&SystemParameters.ClientAreaAnimation)timer.Start();else timer.Stop();}
-    static Brush B(string hex)=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+    static Brush B(string hex)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     static Brush A(byte alpha,byte r,byte g,byte b)=>new SolidColorBrush(Color.FromArgb(alpha,r,g,b));
     protected override void OnRender(DrawingContext dc){
         base.OnRender(dc);double scale=Math.Min(ActualWidth,ActualHeight)/260;if(scale<=0)return;
