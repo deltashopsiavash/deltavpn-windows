@@ -107,7 +107,7 @@ public partial class MainWindow:Window {
     async void Tick(object? sender,EventArgs e){
         if(closing)return;var now=Environment.TickCount64;if(now-lastGuardCheck>=10000&&!busy){lastGuardCheck=now;_ = RefreshGuard();}
         if(connected&&(!engine.Running||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
-        if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){DownText.Text="↓  "+Rate(speed.Down);UpText.Text="↑  "+Rate(speed.Up);}}catch{}finally{sampling=false;}}}
+        if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){DownText.Text=Rate(speed.Down);UpText.Text=Rate(speed.Up);}}catch{}finally{sampling=false;}}}
         UpdateQuota();
         if(now-lastPoll>=30000&&!busy&&!polling){lastPoll=now;if(account==null&&token!=null){await Restore();return;}if(account!=null)await Poll();}
     }
@@ -164,7 +164,7 @@ public partial class MainWindow:Window {
         catch(Exception ex){Stop();connectFailed=true;string code=ex is InvalidOperationException or TimeoutException?ex.Message:"";if(!Regex.IsMatch(code,"^[A-Z_]{3,40}$"))code=stage;Say(T("اتصال ناموفق: ","Connection failed: ")+code);}
         finally{connectAttempt=null;busy=false;if(!closing){Render();await RefreshGuard();}}
     }
-    void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;DownText.Text="↓  0 B/s";UpText.Text="↑  0 B/s";Render();}
+    void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;DownText.Text="0 B/s";UpText.Text="0 B/s";Render();}
     void Reset(){Stop();SessionStore.Clear();token=null;account=null;rows.Clear();selected=null;Filter();Say(T("نشست پایان یافته؛ دوباره وارد شوید.","Session ended; sign in again."));Render();}
     async void Power_Click(object sender,RoutedEventArgs e)=>await Toggle();
     async void Ping_Click(object sender,RoutedEventArgs e)=>await Test(false);
@@ -207,7 +207,7 @@ public partial class MainWindow:Window {
     void Update_Click(object sender,RoutedEventArgs e)=>Open("https://github.com/deltashopsiavash/deltavpn-windows/releases");
     async void Logout_Click(object sender,RoutedEventArgs e){if(busy||token==null)return;var old=token;Stop();busy=true;try{await api.Call(new{action="logout",token=old},lifetime.Token);Reset();}catch{Say(T("خروج از سرور ناموفق بود؛ دوباره تلاش کنید.","Server logout failed; retry."));}finally{busy=false;Render();}}
     void Language_Click(object sender,RoutedEventArgs e){
-        english=!english;LoginCaption.Text=T("ورود به حساب دلتا","Sign in to Delta");UserLabel.Text=T("نام کاربری","Username");PassLabel.Text=T("رمز عبور","Password");LoginButton.Content=T("ورود به حساب","Sign in");LoginSupport.Content=SupportNav.Content=T("پشتیبانی","Support");LoginBuy.Content=BuyNav.Content=T("خرید اشتراک","Buy subscription");HomeNav.Content=T("صفحه اصلی","Home");ServersNav.Content=T("سرورها","Servers");DevicesNav.Content=T("دستگاه‌های من","My devices");AccountNav.Content=AccountHeader.Text=T("حساب و اشتراک","Account & subscription");NewsNav.Content=T("اعلان‌ها","News");UpdateNav.Content=T("به‌روزرسانی برنامه","App updates");LogoutNav.Content=T("خروج از حساب","Sign out");ServersHeader.Text=T("سرورهای قابل اتصال","Available servers");TimerLabel.Text=T("مدت اتصال","Connection duration");PingButton.Content=T("تست پینگ","Ping test");QuickButton.Content=T("⚡ اتصال سریع","⚡ Quick connect");Say(connected?T("اتصال برقرار است","Connected"):T("برای اتصال لمس کنید","Tap to connect"));Render();
+        english=!english;LoginCaption.Text=T("ورود به حساب دلتا","Sign in to Delta");UserLabel.Text=T("نام کاربری","Username");PassLabel.Text=T("رمز عبور","Password");LoginButton.Content=T("ورود به حساب","Sign in");LoginSupport.Content=SupportNav.Content=T("پشتیبانی","Support");LoginBuy.Content=BuyNav.Content=T("خرید اشتراک","Buy subscription");HomeNav.Content=T("صفحه اصلی","Home");ServersNav.Content=T("سرورها","Servers");DevicesNav.Content=T("دستگاه‌های من","My devices");AccountNav.Content=AccountHeader.Text=T("حساب و اشتراک","Account & subscription");NewsNav.Content=T("اعلان‌ها","News");UpdateNav.Content=T("به‌روزرسانی برنامه","App updates");LogoutNav.Content=T("خروج از حساب","Sign out");ServersHeader.Text=T("سرورهای قابل اتصال","Available servers");TimerLabel.Text=T("مدت اتصال","Connection duration");LanguageNav.Content=T("زبان","Language");PingButton.Content=T("تست پینگ  📶","Ping test  📶");QuickButton.Content=T("اتصال سریع  ⚡","Quick connect  ⚡");Say(connected?T("اتصال برقرار است","Connected"):T("برای اتصال لمس کنید","Tap to connect"));Render();
     }
     protected override void OnClosing(CancelEventArgs e){if(!closing&&connected){e.Cancel=true;Hide();return;}closing=true;connectAttempt?.Cancel();tick.Stop();lifetime.Cancel();engine.Dispose();tray.Visible=false;tray.Dispose();base.OnClosing(e);}
 }

@@ -49,6 +49,8 @@ jobs:
           Copy-Item "$($engine.DirectoryName)/*" artifacts/publish/core -Recurse -Force
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/probe.json
           if ($LASTEXITCODE -ne 0) { throw "Probe config validation failed" }
+          & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/mixed.json
+          if ($LASTEXITCODE -ne 0) { throw "Authenticated probe config validation failed" }
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/tun.json
           if ($LASTEXITCODE -ne 0) { throw "TUN config validation failed" }
           $xrayZip = "$env:RUNNER_TEMP/xray.zip"

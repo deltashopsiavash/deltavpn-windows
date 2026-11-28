@@ -9,6 +9,7 @@
 #include <cwchar>
 #pragma comment(lib,"fwpuclnt.lib")
 #pragma comment(lib,"iphlpapi.lib")
+#pragma comment(linker,"/manifestuac:\"level='requireAdministrator' uiAccess='false'\"")
 static const GUID sub={0xc917f6b0,0x1ed4,0x4f8d,{0xb0,0x8e,0x39,0x57,0xdd,0x82,0x6a,0x31}};
 static GUID Key(int i){GUID g=sub;g.Data1+=1+i;return g;}
 static constexpr int count=12;
