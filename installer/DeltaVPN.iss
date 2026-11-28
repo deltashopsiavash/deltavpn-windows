@@ -1,4 +1,6 @@
-#define AppVersion "0.1.7"
+#ifndef AppVersion
+  #error AppVersion must be supplied by the build workflow
+#endif
 [Setup]
 AppId=DeltaVPN.Desktop
 AppName=Delta VPN Desktop

@@ -7,7 +7,7 @@ tag="windows-v$VERSION"
 exe="DeltaVPN-Setup-$VERSION-x64.exe"
 zip="DeltaVPN-Windows-$VERSION-x64.zip"
 for name in "$exe" "$zip"; do
-  (cd output; read -r hash filename extra < "$name.sha256"; [[ "$hash" =~ ^[0-9a-f]{64}$ && "$filename" == "$name" && -z "$extra" ]]; sha256sum --check "$name.sha256")
+  (cd output; read -r hash filename extra < <(tr -d '\r' < "$name.sha256"); [[ "$hash" =~ ^[0-9a-f]{64}$ && "$filename" == "$name" && -z "$extra" ]]; [[ "$(sha256sum "$name" | cut -d ' ' -f1)" == "$hash" ]])
 done
 python3 -m zipfile -t "output/$zip"
 # Never downgrade Windows pointer and never change Android's latest release.

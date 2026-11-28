@@ -103,7 +103,7 @@
               </DockPanel>
             </Border>
           </Grid>
-          <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,14,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Rectangle Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/><TextBlock Grid.Column="1" Text="v0.1.7" Foreground="#B1C7E5" VerticalAlignment="Center" Margin="12,0"/><Rectangle Grid.Column="2" Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/></Grid>
+          <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,14,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Rectangle Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/><TextBlock Grid.Column="1" x:Name="VersionText" Text="" Foreground="#B1C7E5" VerticalAlignment="Center" Margin="12,0"/><Rectangle Grid.Column="2" Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/></Grid>
         </Grid>
       </Grid>
     </Grid>
