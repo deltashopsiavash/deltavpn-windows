@@ -4,7 +4,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include <fwpmu.h>
-#include <netioapi.h>
+#include <iphlpapi.h>
 #include <cstdio>
 #include <cwchar>
 #pragma comment(lib,"fwpuclnt.lib")
