@@ -1,0 +1,28 @@
+#define AppVersion "0.1.0"
+[Setup]
+AppId=DeltaVPN.Desktop
+AppName=Delta VPN Desktop
+AppVersion={#AppVersion}
+AppPublisher=Delta VPN
+DefaultDirName={autopf}\Delta VPN
+DefaultGroupName=Delta VPN
+OutputDir=..\artifacts
+OutputBaseFilename=DeltaVPN-Setup-{#AppVersion}-x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\DeltaVPN.exe
+CloseApplications=yes
+RestartApplications=no
+[Files]
+Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+[Icons]
+Name: "{group}\Delta VPN"; Filename: "{app}\DeltaVPN.exe"
+Name: "{autodesktop}\Delta VPN"; Filename: "{app}\DeltaVPN.exe"; Tasks: desktopicon
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"
+[Run]
+Filename: "{app}\DeltaVPN.exe"; Description: "Launch Delta VPN"; Flags: nowait postinstall skipifsilent

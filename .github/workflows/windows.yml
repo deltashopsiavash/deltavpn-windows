@@ -1,0 +1,67 @@
+name: Delta VPN Windows preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: delta-windows-preview
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and run profile tests
+        shell: pwsh
+        run: |
+          dotnet run --project tests/Profiles.Tests -c Release -- "$PWD/artifacts/fixtures"
+          if ($LASTEXITCODE -ne 0) { throw "Profile tests failed" }
+      - name: Publish Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish src/DeltaVPN/DeltaVPN.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw "Windows build failed" }
+      - name: Fetch pinned upstream engine and verify digest
+        shell: pwsh
+        run: |
+          $version = '1.14.6'
+          $zip = "$env:RUNNER_TEMP/sing-box.zip"
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v$version/sing-box-$version-windows-amd64.zip" -OutFile $zip
+          $expected='c298c9c295d320ac838aa284a36121cd6f1450feb6768b56fa4ed59f0d24517b'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "Engine digest mismatch" }
+          Expand-Archive $zip "$env:RUNNER_TEMP/engine" -Force
+          $engine=Get-ChildItem "$env:RUNNER_TEMP/engine" -Recurse -Filter sing-box.exe | Select-Object -First 1
+          if (!$engine) { throw "Engine missing" }
+          New-Item artifacts/publish/core -ItemType Directory -Force | Out-Null
+          Copy-Item "$($engine.DirectoryName)/*" artifacts/publish/core -Recurse -Force
+          & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/probe.json
+          if ($LASTEXITCODE -ne 0) { throw "Probe config validation failed" }
+          & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/tun.json
+          if ($LASTEXITCODE -ne 0) { throw "TUN config validation failed" }
+          Copy-Item THIRD-PARTY.md artifacts/publish/
+      - name: Package portable archive and installer
+        shell: pwsh
+        run: |
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.0-x64.zip -Force
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" } }
+          & $iscc installer/DeltaVPN.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+          Get-ChildItem artifacts -File | Where-Object {$_.Extension -in '.exe','.zip'} | ForEach-Object {
+            $digest=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $($_.Name)" | Set-Content -Encoding ascii "$($_.FullName).sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeltaVPN-Windows-0.1.0-unsigned-preview
+          path: |
+            artifacts/*.exe
+            artifacts/*.zip
+            artifacts/*.sha256
+          if-no-files-found: error

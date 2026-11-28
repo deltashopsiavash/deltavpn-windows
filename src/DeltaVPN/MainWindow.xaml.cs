@@ -16,7 +16,9 @@ namespace DeltaVPN;
 public partial class MainWindow:Window {
     readonly Api api=new();readonly Engine engine=new();readonly DispatcherTimer tick=new(){Interval=TimeSpan.FromSeconds(1)};
     readonly CancellationTokenSource lifetime=new();readonly Forms.NotifyIcon tray;
-    static readonly Mutex singleton=new(true,"Local\\DeltaVPN.Desktop",out bool firstInstance);
+    static readonly Mutex singleton;
+    static readonly bool firstInstance;
+    static MainWindow(){singleton=new Mutex(true,"Local\\DeltaVPN.Desktop",out bool created);firstInstance=created;}
     Account? account;string? token;Profile? selected,active;List<Row> rows=new();bool busy,polling,sampling,connected,english,closing;long connectedAt,lastPoll,lastVerified,lastCatalog;long revision,reconnect;int sequence;
     string purchase="deltavpn1bot",support="delta_vpn12";
     sealed class Row(Profile p,string ping="—"){public Profile Profile{get;}=p;public string Name=>Profile.Name;public string Ping{get;set;}=ping;}
@@ -95,6 +97,7 @@ public partial class MainWindow:Window {
             var p=rows.FirstOrDefault(r=>r.Profile.Raw==preferred?.Raw)?.Profile??rows.FirstOrDefault(r=>r.Profile.Name==preferred?.Name)?.Profile??selected;
             if(p==null)throw new InvalidOperationException();
             selected=p;await engine.Start(p,true,lifetime.Token);
+            if(await engine.Ping(lifetime.Token)<=0)throw new InvalidOperationException("Tunnel health check failed");
             connected=true;active=p;connectedAt=Environment.TickCount64;Say(T("اتصال برقرار است","Connected"));
         }catch(ApiException ex)when(ex.Revoked){Reset();}
         catch{Stop();Say(T("اتصال ناموفق بود؛ کانفیگ، دسترسی شبکه یا موتور را بررسی کنید.","Connection failed; check profile, network or engine."));}
@@ -125,7 +128,7 @@ public partial class MainWindow:Window {
     void Filter(){if(ServerList==null||SearchInput==null)return;var found=rows.Where(r=>r.Name.Contains(SearchInput.Text,StringComparison.CurrentCultureIgnoreCase)).ToList();ServerList.ItemsSource=found;ServerList.SelectedItem=found.FirstOrDefault(r=>r.Profile.Raw==selected?.Raw);}
     void Search_Changed(object sender,TextChangedEventArgs e)=>Filter();
     void Server_Changed(object sender,SelectionChangedEventArgs e){if(!connected&&ServerList.SelectedItem is Row r)selected=r.Profile;}
-    void UpdateQuota(){if(account==null)return;var a=account;double percent=Math.Clamp(100.0*a.Remaining/a.Limit,0,100);QuotaText.Text=percent.ToString("0")+"%";QuotaBar.Value=percent;QuotaText.Tag=null;NameText.Text=a.Name;VolumeText.Text=T("باقی‌مانده: ","Remaining: ")+(a.Remaining/1073741824.0).ToString("0.###")+" / "+(a.Limit/1073741824.0).ToString("0.###")+" GB";ExpiryText.Text=T("اعتبار: ","Validity: ")+TimeSpan.FromSeconds(a.Seconds).Days+T(" روز"," days")+" "+TimeSpan.FromSeconds(a.Seconds).Hours+"h";}
+    void UpdateQuota(){if(account==null)return;var a=account;double percent=Math.Clamp(100.0*a.Remaining/a.Limit,0,100);QuotaText.Text=percent.ToString("0")+"%";QuotaBar.Value=percent;QuotaArc.StrokeDashArray=new System.Windows.Media.DoubleCollection{Math.Max(.01,percent*0.3186),Math.Max(.01,(100-percent)*0.3186)};NameText.Text=a.Name;VolumeText.Text=T("باقی‌مانده: ","Remaining: ")+(a.Remaining/1073741824.0).ToString("0.###")+" / "+(a.Limit/1073741824.0).ToString("0.###")+" GB";ExpiryText.Text=T("اعتبار: ","Validity: ")+TimeSpan.FromSeconds(a.Seconds).Days+T(" روز"," days")+" "+TimeSpan.FromSeconds(a.Seconds).Hours+"h";}
     static string FormatTime(long s)=>string.Format("{0:00}:{1:00}:{2:00}",s/3600,s/60%60,s%60);
     static string Rate(long b)=>b>=1048576?(b/1048576.0).ToString("0.00")+" MB/s":b>=1024?(b/1024.0).ToString("0.0")+" KB/s":Math.Max(0,b)+" B/s";
     void Render(){if(!IsInitialized)return;LoginPage.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;Dashboard.Visibility=account==null?Visibility.Collapsed:Visibility.Visible;Power.State(connected,busy);Power.IsEnabled=connected||!busy&&account?.CanConnect==true&&rows.Count>0;TimerPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;PingButton.IsEnabled=!busy&&account?.CanConnect==true&&rows.Count>0;QuickButton.IsEnabled=!busy&&!connected&&account?.CanConnect==true&&rows.Count>0;ServerList.IsEnabled=!busy&&!connected;LoginButton.IsEnabled=!busy;LogoutNav.IsEnabled=!busy;UpdateQuota();tray.Text=connected?"Delta VPN • Connected":"Delta VPN";}
