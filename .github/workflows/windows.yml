@@ -64,10 +64,27 @@ jobs:
           & artifacts/publish/core/sing-box.exe check -c artifacts/fixtures/bridge.json
           if ($LASTEXITCODE -ne 0) { throw "TUN bridge validation failed" }
           Copy-Item THIRD-PARTY.md artifacts/publish/
+      - name: Compile Windows Filtering Platform helper
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "MSVC missing" }
+          $dev = Join-Path $vs "Common7\Tools\VsDevCmd.bat"
+          $cmd = Join-Path $env:RUNNER_TEMP "delta-guard.cmd"
+          @"
+          @call "$dev" -arch=x64 -host_arch=x64
+          @if errorlevel 1 exit /b 1
+          @cl /nologo /std:c++17 /O2 /EHsc /MT /D_WIN32_WINNT=0x0A00 native\DeltaGuard.cpp /Fe:artifacts\publish\core\DeltaGuard.exe
+          @exit /b %errorlevel%
+          "@ | Set-Content -Encoding ascii $cmd
+          & cmd.exe /c $cmd
+          if ($LASTEXITCODE -ne 0) { throw "DeltaGuard compilation failed" }
+          & artifacts/publish/core/DeltaGuard.exe validate "$PWD/artifacts/publish/DeltaVPN.exe" "$PWD/artifacts/publish/core/sing-box.exe" "$PWD/artifacts/publish/core/xray/xray.exe"
+          if ($LASTEXITCODE -ne 0) { throw "WFP transaction validation failed" }
       - name: Package portable archive and installer
         shell: pwsh
         run: |
-          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.1-x64.zip -Force
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/DeltaVPN-Windows-0.1.2-x64.zip -Force
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" } }
           & $iscc installer/DeltaVPN.iss
@@ -79,23 +96,23 @@ jobs:
       - name: Test portable ZIP integrity
         shell: pwsh
         run: |
-          python -m zipfile -t artifacts/DeltaVPN-Windows-0.1.1-x64.zip
+          python -m zipfile -t artifacts/DeltaVPN-Windows-0.1.2-x64.zip
           if ($LASTEXITCODE -ne 0) { throw "Portable ZIP integrity test failed" }
       - name: Upload installer only
         uses: actions/upload-artifact@v4
         with:
-          name: DeltaVPN-Setup-0.1.1-x64-preview
+          name: DeltaVPN-Setup-0.1.2-x64-preview
           path: |
-            artifacts/DeltaVPN-Setup-0.1.1-x64.exe
-            artifacts/DeltaVPN-Setup-0.1.1-x64.exe.sha256
+            artifacts/DeltaVPN-Setup-0.1.2-x64.exe
+            artifacts/DeltaVPN-Setup-0.1.2-x64.exe.sha256
           compression-level: 0
           if-no-files-found: error
       - name: Upload portable only
         uses: actions/upload-artifact@v4
         with:
-          name: DeltaVPN-Portable-0.1.1-x64-preview
+          name: DeltaVPN-Portable-0.1.2-x64-preview
           path: |
-            artifacts/DeltaVPN-Windows-0.1.1-x64.zip
-            artifacts/DeltaVPN-Windows-0.1.1-x64.zip.sha256
+            artifacts/DeltaVPN-Windows-0.1.2-x64.zip
+            artifacts/DeltaVPN-Windows-0.1.2-x64.zip.sha256
           compression-level: 0
           if-no-files-found: error

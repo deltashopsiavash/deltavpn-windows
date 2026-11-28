@@ -1,16 +1,30 @@
-<Window x:Class="DeltaVPN.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:DeltaVPN" Title="Delta VPN" Width="1280" Height="800" MinWidth="950" MinHeight="650" WindowStartupLocation="CenterScreen" Background="#09132C" Foreground="#EFF7FF" FontFamily="Segoe UI" UseLayoutRounding="True">
+<Window x:Class="DeltaVPN.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:DeltaVPN" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Delta VPN" Width="1320" Height="780" MinWidth="950" MinHeight="650" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" Background="#07132D" Foreground="#EFF7FF" FontFamily="Segoe UI" UseLayoutRounding="True">
+  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="14" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
   <Window.Resources>
-    <SolidColorBrush x:Key="Panel" Color="#142542"/><SolidColorBrush x:Key="Line" Color="#294B73"/>
+    <SolidColorBrush x:Key="Panel" Color="#102440"/><SolidColorBrush x:Key="Line" Color="#294B73"/>
     <Style TargetType="Button"><Setter Property="Foreground" Value="#EDF7FF"/><Setter Property="Background" Value="#172C4A"/><Setter Property="BorderBrush" Value="#315A87"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="13,11"/><Setter Property="Margin" Value="0,4"/><Setter Property="FontSize" Value="15"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#43DFFF"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="TextBox"><Setter Property="Background" Value="#0B1830"/><Setter Property="Foreground" Value="#EAF6FF"/><Setter Property="BorderBrush" Value="#355A86"/><Setter Property="Padding" Value="10"/><Setter Property="FontSize" Value="16"/></Style>
     <Style TargetType="PasswordBox"><Setter Property="Background" Value="#0B1830"/><Setter Property="Foreground" Value="#EAF6FF"/><Setter Property="BorderBrush" Value="#355A86"/><Setter Property="Padding" Value="10"/><Setter Property="FontSize" Value="16"/></Style>
     <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#EAF6FF"/></Style>
-    <Style x:Key="Card" TargetType="Border"><Setter Property="CornerRadius" Value="18"/><Setter Property="BorderBrush" Value="#2D6699"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Background" Value="#D911213E"/><Setter Property="Padding" Value="16"/></Style>
+    <Style x:Key="Card" TargetType="Border"><Setter Property="CornerRadius" Value="18"/><Setter Property="BorderBrush" Value="#245B94"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Background" Value="#E00B1935"/><Setter Property="Padding" Value="16"/></Style>
     <Style TargetType="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#EAF6FF"/></Style>
     <Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Foreground" Value="#EAF6FF"/><Setter Property="Margin" Value="0,3"/><Setter Property="Padding" Value="8"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="R" CornerRadius="9" Background="#152B49" BorderThickness="1" BorderBrush="#274768" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="R" Property="BorderBrush" Value="#27D9FF"/><Setter TargetName="R" Property="Background" Value="#214B74"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="#203455"/><Setter Property="Margin" Value="0,2"/><Setter Property="Padding" Value="10,7"/><Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="15"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="NavBorder" CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions><ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/><Viewbox Grid.Column="1" Width="23" Height="23"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/></Viewbox></Grid>
+      </Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBorder" Property="Background" Value="#213C67"/><Setter TargetName="NavBorder" Property="BorderBrush" Value="#42CFFF"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="NavBorder" Property="Opacity" Value=".5"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="ChromeButton" TargetType="Button"><Setter Property="Width" Value="46"/><Setter Property="Height" Value="38"/><Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#EAF6FF"/><Setter Property="FontSize" Value="19"/><Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="BG" Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="BG" Property="Background" Value="#294568"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   </Window.Resources>
-  <Grid>
-    <local:NetworkBackdrop IsHitTestVisible="False"/>
+  <Border CornerRadius="13" BorderBrush="#70B9FF" BorderThickness="1" ClipToBounds="True">
+    <Grid><Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Border Grid.Row="0" BorderBrush="#274872" BorderThickness="0,0,0,1"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#1D3A65" Offset="0"/><GradientStop Color="#0A1B37" Offset="1"/></LinearGradientBrush></Border.Background>
+        <Grid><StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0"><local:DeltaLogo Width="27" Height="27"/><TextBlock Text="Delta VPN" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Margin="10,0"/></StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Style="{StaticResource ChromeButton}" Content="−" Click="Min_Click"/><Button Style="{StaticResource ChromeButton}" Content="□" Click="Max_Click"/><Button Style="{StaticResource ChromeButton}" Content="×" Click="Close_Click"/></StackPanel></Grid>
+      </Border>
+      <Grid Grid.Row="1">
+        <Grid.Background><RadialGradientBrush GradientOrigin=".48,.4" Center=".48,.4" RadiusX=".72" RadiusY=".9"><GradientStop Color="#102C60" Offset="0"/><GradientStop Color="#071630" Offset=".6"/><GradientStop Color="#060E23" Offset="1"/></RadialGradientBrush></Grid.Background>
+        <local:NetworkBackdrop IsHitTestVisible="False" Margin="220,0,310,0"/>
     <Grid x:Name="LoginPage" Margin="24">
       <Border Style="{StaticResource Card}" Width="400" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
         <StackPanel>
@@ -21,62 +35,77 @@
           <TextBlock x:Name="PassLabel" Text="رمز عبور" Margin="0,12,0,5" TextAlignment="Right"/><PasswordBox x:Name="PasswordInput" MaxLength="128"/>
           <Button x:Name="LoginButton" Content="ورود به حساب" Click="Login_Click" Background="#1468E9" Margin="0,22,0,4"/>
           <TextBlock x:Name="LoginStatus" TextWrapping="Wrap" TextAlignment="Center" Foreground="#A9C8E8" Margin="0,10"/>
-          <Button Content="فارسی / English" Click="Language_Click"/><Button x:Name="LoginSupport" Content="پشتیبانی" Click="Support_Click"/><Button x:Name="LoginBuy" Content="خرید اشتراک" Click="Buy_Click"/>
+          <Button x:Name="LoginGuard" Content="رفع مسدودسازی اینترنت" Click="Security_Click" Visibility="Collapsed"/><Button Content="فارسی / English" Click="Language_Click"/><Button x:Name="LoginSupport" Content="پشتیبانی" Click="Support_Click"/><Button x:Name="LoginBuy" Content="خرید اشتراک" Click="Buy_Click"/>
         </StackPanel>
       </Border>
     </Grid>
-    <Grid x:Name="Dashboard" Visibility="Collapsed" Margin="18">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="205"/><ColumnDefinition Width="*"/><ColumnDefinition Width="315"/></Grid.ColumnDefinitions>
-      <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,13,0">
-        <DockPanel>
-          <StackPanel DockPanel.Dock="Top">
-            <local:DeltaLogo Width="68" Height="68" HorizontalAlignment="Center" Margin="0,4,0,10"/>
-            <TextBlock Text="DELTA VPN" FontWeight="Bold" FontSize="24" HorizontalAlignment="Center" Margin="0,0,0,20"/>
-            <Button x:Name="HomeNav" Content="⌂  صفحه اصلی" Click="Home_Click" Background="#1958A1"/>
-            <Button x:Name="ServersNav" Content="▤  سرورها" Click="Servers_Click"/>
-            <Button x:Name="DevicesNav" Content="▣  دستگاه‌های من" Click="Devices_Click"/>
-            <Button x:Name="BuyNav" Content="＋  خرید اشتراک" Click="Buy_Click"/>
-            <Button x:Name="AccountNav" Content="◎  حساب کاربری" Click="Account_Click"/>
-            <Button x:Name="SupportNav" Content="پشتیبانی" Click="Support_Click"/>
-            <Button x:Name="NewsNav" Content="اعلان‌ها" Click="News_Click"/>
-            <Button x:Name="UpdateNav" Content="به‌روزرسانی برنامه" Click="Update_Click"/>
-            <Button Content="فارسی / English" Click="Language_Click"/>
-          </StackPanel>
-          <Button x:Name="LogoutNav" DockPanel.Dock="Bottom" Content="خروج از حساب" Click="Logout_Click" Background="#8F2C44" VerticalAlignment="Bottom"/>
-          <TextBlock/>
-        </DockPanel>
-      </Border>
-      <Grid Grid.Column="1" Margin="0,0,13,0">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,5"><local:DeltaLogo Width="46" Height="46"/><TextBlock Text="DELTA VPN" FontSize="30" FontWeight="Bold" VerticalAlignment="Center" Margin="13,0"/></StackPanel>
-        <Grid Grid.Row="1"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <local:PowerControl x:Name="Power" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxHeight="350" MaxWidth="350" Click="Power_Click" ToolTip="Connect / Disconnect"/>
-          <TextBlock x:Name="StateText" Grid.Row="1" Text="برای اتصال لمس کنید" TextAlignment="Center" FontSize="16" Foreground="#B0D6FF" Margin="0,3,0,6" TextWrapping="Wrap"/>
-          <Border x:Name="TimerPanel" Grid.Row="2" Visibility="Collapsed" BorderBrush="#31DEFF" BorderThickness="2" CornerRadius="23" Background="#C00C203E" Padding="25,7" HorizontalAlignment="Center" Margin="0,1,0,12"><Border.Effect><DropShadowEffect Color="#08A8FF" ShadowDepth="0" BlurRadius="18" Opacity=".7"/></Border.Effect><StackPanel><TextBlock x:Name="TimerLabel" Text="مدت اتصال" HorizontalAlignment="Center" Foreground="#A8D9FF"/><TextBlock x:Name="TimerText" Text="00:00:00" FontSize="27" FontFamily="Consolas" FontWeight="Bold" Foreground="#D1FAFF" HorizontalAlignment="Center"/></StackPanel></Border>
-        </Grid>
-        <Border Grid.Row="2" Style="{StaticResource Card}" CornerRadius="24" BorderBrush="#27CDE8" Margin="10,8" Padding="15">
-          <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="DownText" Text="↓  0 B/s" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#5DF1DB"/><Border Grid.Column="1" Background="#345879"/><TextBlock Grid.Column="2" x:Name="UpText" Text="↑  0 B/s" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#A4E9FF"/>
+
+        <Grid x:Name="Dashboard" Visibility="Collapsed" Margin="13,14,13,12">
+          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="34"/></Grid.RowDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="2.05*"/><ColumnDefinition Width="4.55*"/><ColumnDefinition Width="3.45*"/></Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Grid.RowSpan="2" Style="{StaticResource Card}" Margin="0,0,10,12" Padding="11" BorderBrush="#203B65">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top">
+                <local:DeltaLogo Width="70" Height="70" HorizontalAlignment="Center" Margin="0,3,0,5"/><TextBlock Text="DELTA VPN" FontWeight="Bold" FontSize="23" HorizontalAlignment="Center" Margin="0,2,0,14"/>
+              </StackPanel>
+              <Button x:Name="LogoutNav" Style="{StaticResource Nav}" Content="خروج از حساب" Click="Logout_Click" Tag="M11,2 H3 V22 H11 M8,12 H22 M17,7 L22,12 17,17" DockPanel.Dock="Bottom" Foreground="#FF97A6"/>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+                <Button x:Name="HomeNav" Style="{StaticResource Nav}" Content="صفحه اصلی" Click="Home_Click" Tag="M2,11 L12,2 22,11 M5,10 V22 H10 V15 H15 V22 H19 V10" Background="#1958A1" BorderBrush="#48DCFF"/>
+                <Button x:Name="ServersNav" Style="{StaticResource Nav}" Content="سرورها" Click="Servers_Click" Tag="M3,3 H21 V10 H3 Z M3,14 H21 V21 H3 Z M6,6 H7 M6,17 H7" />
+                <Button x:Name="DevicesNav" Style="{StaticResource Nav}" Content="دستگاه‌های من" Click="Devices_Click" Tag="M2,3 H22 V17 H2 Z M12,17 V22 M7,22 H17" />
+                <Button x:Name="BuyNav" Style="{StaticResource Nav}" Content="خرید اشتراک" Click="Buy_Click" Tag="M2,3 H5 L8,16 H19 L22,6 H6 M9,20 H10 M18,20 H19" />
+                <Button x:Name="AccountNav" Style="{StaticResource Nav}" Content="حساب کاربری" Click="Account_Click" Tag="M12,2 A5,5 0 1 1 11.9,2 M3,22 V19 Q3,13 12,13 Q21,13 21,19 V22 Z" />
+                <Button x:Name="SupportNav" Style="{StaticResource Nav}" Content="پشتیبانی" Click="Support_Click" Tag="M3,13 V11 A9,9 0 0 1 21,11 V17 M3,12 H7 V20 H3 Z M17,12 H21 V20 H17 Z M21,20 Q20,23 14,23" />
+                <Button x:Name="UpdateNav" Style="{StaticResource Nav}" Content="به‌روزرسانی برنامه" Click="Update_Click" Tag="M20,7 A9,9 0 0 0 4,7 L2,11 M2,4 V11 H9 M4,17 A9,9 0 0 0 20,17 L22,13 M15,13 H22 V20" />
+                <Button x:Name="LanguageNav" Style="{StaticResource Nav}" Content="زبان" Click="Language_Click" Tag="M12,2 A10,10 0 1 1 11.99,2 M2,12 H22 M12,2 Q2,12 12,22 Q22,12 12,2 M4,6 H20 M4,18 H20" />
+                <Button x:Name="SecurityNav" Style="{StaticResource Nav}" Content="کیل سوئیچ" Click="Security_Click" Tag="M12,2 L22,6 V12 Q22,18 12,23 Q2,18 2,12 V6 Z M7,12 L10,15 17,8" />
+                <Button x:Name="NewsNav" Style="{StaticResource Nav}" Content="اعلان‌ها" Click="News_Click" Tag="M4,17 H20 L18,14 V8 A6,6 0 0 0 6,8 V14 Z M9,20 Q12,24 15,20" />
+              </StackPanel></ScrollViewer>
+            </DockPanel>
+          </Border>
+          <Grid Grid.Column="1" Margin="2,0,12,0">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,3,0,8"><local:DeltaLogo Width="63" Height="63"/><TextBlock Text="DELTA VPN" FontSize="35" FontWeight="Bold" VerticalAlignment="Center" Margin="15,0,0,0"/></StackPanel>
+            <Grid Grid.Row="1"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <local:PowerControl x:Name="Power" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxHeight="350" MaxWidth="380" Click="Power_Click" ToolTip="Connect / Cancel / Disconnect"/>
+              <TextBlock x:Name="StateText" Grid.Row="1" Text="برای اتصال لمس کنید" TextAlignment="Center" FontSize="14" Foreground="#B0D6FF" Margin="0,1,0,7" TextWrapping="Wrap"/>
+              <Border x:Name="TimerPanel" Grid.Row="2" Visibility="Collapsed" BorderBrush="#31DEFF" BorderThickness="2" CornerRadius="24" Background="#C00C203E" Padding="36,4" HorizontalAlignment="Center" Margin="0,1,0,10"><Border.Effect><DropShadowEffect Color="#08A8FF" ShadowDepth="0" BlurRadius="19" Opacity=".8"/></Border.Effect><StackPanel><TextBlock x:Name="TimerLabel" Text="مدت اتصال" HorizontalAlignment="Center" FontSize="13" Foreground="#D5ECFF"/><TextBlock x:Name="TimerText" Text="00:00:00" FontSize="27" FontFamily="Consolas" FontWeight="Bold" Foreground="#D1FAFF" HorizontalAlignment="Center"/></StackPanel></Border>
+            </Grid>
+            <Border Grid.Row="2" CornerRadius="25" BorderThickness="1.5" Background="#D0112945" Margin="7,4,7,10" Padding="14,10"><Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#24DAB4" Offset="0"/><GradientStop Color="#33BEFF" Offset="1"/></LinearGradientBrush></Border.BorderBrush><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" Foreground="#42EAC9" FontSize="25" VerticalAlignment="Center" Margin="0,0,12,0"/><TextBlock x:Name="DownText" Text="0 B/s" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel><Border Grid.Column="1" Background="#345879"/><StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center"><TextBlock Text="&#xE898;" FontFamily="Segoe MDL2 Assets" Foreground="#39D3FF" FontSize="25" VerticalAlignment="Center" Margin="0,0,12,0"/><TextBlock x:Name="UpText" Text="0 B/s" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel>
+            </Grid></Border>
+            <Grid Grid.Row="3" Margin="7,3,7,12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.25*"/></Grid.ColumnDefinitions><Button x:Name="PingButton" Content="تست پینگ  📶" Click="Ping_Click" Margin="0,0,8,0" Padding="10,14"/><Button Grid.Column="1" x:Name="QuickButton" Content="اتصال سریع  ⚡" Click="Quick_Click" Margin="0" Padding="10,14" BorderBrush="#8CD9FF"><Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#40B9FF" Offset="0"/><GradientStop Color="#1258E3" Offset="1"/></LinearGradientBrush></Button.Background><Button.Effect><DropShadowEffect Color="#1478FF" ShadowDepth="0" BlurRadius="13" Opacity=".5"/></Button.Effect></Button></Grid>
           </Grid>
-        </Border>
-        <Grid Grid.Row="3" Margin="10,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.4*"/></Grid.ColumnDefinitions><Button x:Name="PingButton" Content="تست پینگ" Click="Ping_Click" Margin="0,0,8,0"/><Button Grid.Column="1" x:Name="QuickButton" Content="⚡ اتصال سریع" Click="Quick_Click" Background="#1C6EF5" Margin="0"/></Grid>
-        <TextBlock Grid.Row="4" Text="v0.1.1 · Windows Preview" Foreground="#9BB4D5" HorizontalAlignment="Center" Margin="0,12,0,5"/>
-      </Grid>
-      <Grid Grid.Column="2">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Border Style="{StaticResource Card}" Margin="0,0,0,13">
-          <StackPanel><TextBlock x:Name="AccountHeader" Text="حساب و اشتراک" TextAlignment="Right" FontSize="20" FontWeight="SemiBold"/>
-            <Grid Margin="0,13"><Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid Width="78" Height="78"><Ellipse Stroke="#294363" StrokeThickness="7"/><Ellipse x:Name="QuotaArc" Stroke="#1BE1CF" StrokeThickness="7" StrokeDashArray="0.01 31.86" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/><TextBlock x:Name="QuotaText" Text="—" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-              <StackPanel Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="NameText" Text="—" TextAlignment="Right" FontWeight="Bold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="VolumeText" Text="—" TextAlignment="Right" Margin="0,8,0,0"/><TextBlock x:Name="ExpiryText" Text="—" TextAlignment="Right" Foreground="#55DDB2" Margin="0,8,0,0"/></StackPanel>
-            </Grid><ProgressBar x:Name="QuotaBar" Minimum="0" Maximum="100" Height="6" Foreground="#1DD8E4" Background="#293E5B"/>
-          </StackPanel>
-        </Border>
-        <Border Grid.Row="1" Style="{StaticResource Card}">
-          <DockPanel><StackPanel DockPanel.Dock="Top"><TextBlock x:Name="ServersHeader" Text="سرورهای قابل اتصال" TextAlignment="Right" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/><TextBox x:Name="SearchInput" TextChanged="Search_Changed" ToolTip="Search servers"/><TextBlock x:Name="ServerNote" TextWrapping="Wrap" Foreground="#A4BEE0" Margin="0,8"/></StackPanel>
-            <ListBox x:Name="ServerList" SelectionChanged="Server_Changed" ScrollViewer.HorizontalScrollBarVisibility="Disabled"><ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="15" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Ping}" Foreground="#6AF3CD" Margin="8,0,0,0"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
-          </DockPanel>
-        </Border>
+          <Grid Grid.Column="2" Margin="0,4,0,10">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="12">
+              <StackPanel><TextBlock x:Name="AccountHeader" Text="حساب و اشتراک  ♙" TextAlignment="Right" FontSize="19" FontWeight="SemiBold"/>
+                <Border CornerRadius="12" Background="#182C4C" BorderBrush="#304C70" BorderThickness="1" Margin="0,10,0,0" Padding="8">
+                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid Width="88" Height="88"><Ellipse Stroke="#28476E" StrokeThickness="8"/><Ellipse x:Name="QuotaArc" StrokeThickness="8" StrokeDashArray="0.01 31.86" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform><Ellipse.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#25F0BA" Offset="0"/><GradientStop Color="#04B9FA" Offset="1"/></LinearGradientBrush></Ellipse.Stroke></Ellipse><StackPanel VerticalAlignment="Center"><TextBlock x:Name="QuotaText" Text="—" FontSize="23" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="باقی‌مانده" FontSize="10" HorizontalAlignment="Center"/></StackPanel></Grid>
+                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="NameText" Text="—" TextAlignment="Right" FontWeight="Bold" TextTrimming="CharacterEllipsis"/><Border Height="1" Background="#324863" Margin="0,6"/><TextBlock x:Name="VolumeText" Text="—" TextAlignment="Right" TextWrapping="Wrap"/><Border Height="1" Background="#324863" Margin="0,6"/><TextBlock x:Name="ExpiryText" Text="—" TextAlignment="Right"/></StackPanel>
+                  </Grid>
+                </Border><ProgressBar x:Name="QuotaBar" Visibility="Collapsed" Minimum="0" Maximum="100"/>
+              </StackPanel>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10">
+              <DockPanel><StackPanel DockPanel.Dock="Top"><TextBlock x:Name="ServersHeader" Text="سرورهای قابل اتصال  🌐" TextAlignment="Right" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,9"/>
+                <Grid><TextBox x:Name="SearchInput" TextChanged="Search_Changed" Padding="10,8,30,8" ToolTip="جستجوی سرور" TextAlignment="Right"/><TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="#A6C5E8" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"/></Grid>
+                <TextBlock x:Name="ServerNote" TextWrapping="Wrap" Foreground="#A4BEE0" FontSize="11" Margin="0,5"/>
+              </StackPanel>
+              <ListBox x:Name="ServerList" SelectionChanged="Server_Changed" ScrollViewer.HorizontalScrollBarVisibility="Disabled"><ListBox.ItemTemplate><DataTemplate><Grid Height="35"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="25"/></Grid.ColumnDefinitions>
+                <Ellipse Width="9" Height="9" Stroke="#587393" StrokeThickness="1.4" VerticalAlignment="Center"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="Transparent"/><Style.Triggers><DataTrigger Binding="{Binding IsActive}" Value="True"><Setter Property="Fill" Value="#30F2D0"/><Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#22E8D5" BlurRadius="9" ShadowDepth="0"/></Setter.Value></Setter></DataTrigger></Style.Triggers></Style></Ellipse.Style></Ellipse>
+                <local:FlagView Grid.Column="1" Country="{Binding Country}" Width="25" Height="17" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="2" Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="3,0"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Border BorderBrush="#1CD6B7" BorderThickness="1" CornerRadius="10" Padding="6,1" Margin="2,0"><Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsActive}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Border.Style><TextBlock Text="متصل" Foreground="#3AE8C7" FontSize="11"/></Border><TextBlock Text="{Binding Ping}" Foreground="#6AF3CD" FontSize="11" VerticalAlignment="Center" Margin="2,0"/></StackPanel>
+                <local:SignalView Grid.Column="4" Latency="{Binding Latency}" Width="21" Height="21" VerticalAlignment="Center"/>
+              </Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+              </DockPanel>
+            </Border>
+          </Grid>
+          <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,14,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Rectangle Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/><TextBlock Grid.Column="1" Text="v0.1.2" Foreground="#B1C7E5" VerticalAlignment="Center" Margin="12,0"/><Rectangle Grid.Column="2" Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/></Grid>
+        </Grid>
       </Grid>
     </Grid>
-  </Grid>
+  </Border>
 </Window>
