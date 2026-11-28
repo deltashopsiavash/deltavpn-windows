@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -22,7 +23,7 @@ internal sealed class Engine : IDisposable {
     public bool Running=>process is {HasExited:false}&&(xray==null||!xray.HasExited);
     public static string Binary=>Path.Combine(AppContext.BaseDirectory,"core","sing-box.exe");
     static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();int p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
-    public async Task Start(Profile profile,bool tun,CancellationToken ct){
+    public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed"){
         Stop();if(!File.Exists(Binary))throw new InvalidOperationException("VPN engine missing");
         Directory.CreateDirectory(SessionStore.Root);temp=Path.Combine(SessionStore.Root,"config-"+Guid.NewGuid().ToString("N")+".json");
         port=Port();string secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -35,7 +36,7 @@ internal sealed class Engine : IDisposable {
                 File.WriteAllText(xrayTemp,XrayProfiles.Build(profile,xp,xpass).ToJsonString());
                 using(var test=Process.Start(InfoFor(XrayBinary,"run","-test","-c",xrayTemp))??throw new InvalidOperationException()){
                     try{await test.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{test.Kill(true);}catch{}throw;}
-                    if(test.ExitCode!=0)throw new InvalidOperationException("Unsupported Xray configuration");
+                    if(test.ExitCode!=0)throw new InvalidOperationException("XRAY_CONFIG_REJECTED");
                 }
                 xray=Process.Start(InfoFor(XrayBinary,"run","-c",xrayTemp))??throw new InvalidOperationException();
                 xrayJob=KillJob.Create(xray);
@@ -45,29 +46,30 @@ internal sealed class Engine : IDisposable {
                     try{using var socket=new TcpClient();await socket.ConnectAsync("127.0.0.1",xp,ct);ready=true;break;}catch(SocketException){}
                     await Task.Delay(200,ct);
                 }
-                if(!ready)throw new TimeoutException("Xray did not start");
+                if(!ready)throw new TimeoutException("XRAY_NOT_READY");
             }
-            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass).ToJsonString());
+            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass,stack).ToJsonString());
             var check=Info("check","-c",temp);using(var p=Process.Start(check)??throw new InvalidOperationException()){
                 try{await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{p.Kill(true);}catch{}throw;}
-                if(p.ExitCode!=0)throw new InvalidOperationException("Unsupported engine configuration");
+                if(p.ExitCode!=0)throw new InvalidOperationException("SING_CONFIG_REJECTED");
             }
             process=Process.Start(Info("run","-c",temp))??throw new InvalidOperationException();
             job=KillJob.Create(process);
             http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new Uri("http://127.0.0.1:"+port),Timeout=TimeSpan.FromSeconds(15)};
             http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",secret);
             for(int i=0;i<40;i++){
-                ct.ThrowIfCancellationRequested();if(!Running)throw new InvalidOperationException("VPN engine exited");
-                try{using var ping=await http.GetAsync("/version",ct);if(ping.IsSuccessStatusCode){DeleteConfig();if(xrayTemp!=null){try{File.Delete(xrayTemp);}catch{}xrayTemp=null;}return;}}catch(HttpRequestException){}
+                ct.ThrowIfCancellationRequested();if(!Running)throw new InvalidOperationException("ENGINE_EXIT");
+                try{using var ping=await http.GetAsync("/version",ct);if(ping.IsSuccessStatusCode&&(!tun||TunnelPresent())){DeleteConfig();if(xrayTemp!=null){try{File.Delete(xrayTemp);}catch{}xrayTemp=null;}return;}}catch(HttpRequestException){}
                 await Task.Delay(200,ct);
-            }throw new TimeoutException("VPN engine did not start");
+            }throw new TimeoutException(tun?"TUN_NOT_READY":"CONTROLLER_NOT_READY");
         }catch{Stop();throw;}
     }
+    public static bool TunnelPresent()=>System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.Name.Equals("DeltaVPN",StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.ToString()=="172.19.0.1"));
     static ProcessStartInfo Info(params string[] args)=>InfoFor(Binary,args);
     static ProcessStartInfo InfoFor(string binary,params string[] args){var i=new ProcessStartInfo(binary){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(binary)!};foreach(var arg in args)i.ArgumentList.Add(arg);return i;}
     public async Task<int> Ping(CancellationToken ct){
         if(http==null||!Running)return -1;
-        foreach(var url in new[]{"https://www.gstatic.com/generate_204","https://www.google.com/generate_204"}){
+        foreach(var url in new[]{"https://cp.cloudflare.com/generate_204","https://www.gstatic.com/generate_204","https://www.google.com/generate_204","https://www.microsoft.com/favicon.ico"}){
             try{using var r=await http.GetAsync("/proxies/proxy/delay?timeout=6000&url="+Uri.EscapeDataString(url),ct);if(r.IsSuccessStatusCode){using var j=JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));if(j.RootElement.TryGetProperty("delay",out var d)&&d.GetInt32()>0)return d.GetInt32();}}catch(HttpRequestException){}catch(TaskCanceledException)when(!ct.IsCancellationRequested){}
         }return -1;
     }
