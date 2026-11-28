@@ -24,6 +24,15 @@ internal static class Program {
    var reality=Profiles.Parse("vless://11111111-1111-4111-8111-111111111111@example.com:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=1234&fp=chrome&flow=xtls-rprx-vision#Test");
    if(reality?.Outbound["tls"]?["reality"]?["enabled"]?.GetValue<bool>()!=true)throw new Exception("Reality rejected");
    if(args.Length>0){Directory.CreateDirectory(args[0]);File.WriteAllText(Path.Combine(args[0],"probe.json"),Profiles.Build(profile,false,19701,"fixture-only").ToJsonString());File.WriteAllText(Path.Combine(args[0],"mixed.json"),Profiles.Build(profile,true,19705,"fixture-only",0,"","system",19706).ToJsonString());File.WriteAllText(Path.Combine(args[0],"tun.json"),Profiles.Build(profile,true,19702,"fixture-only").ToJsonString());File.WriteAllText(Path.Combine(args[0],"xray.json"),XrayProfiles.Build(native,19703,"fixture-only-password").ToJsonString());File.WriteAllText(Path.Combine(args[0],"bridge.json"),Profiles.Build(native,true,19704,"fixture-only",19703,"fixture-only-password").ToJsonString());}
+   var bootstrap=new JsonObject{["example.com"]=new JsonArray("192.0.2.1"),["example.invalid"]=new JsonArray("192.0.2.2")};
+   var fallback=Profiles.Alternatives(profile).ToArray();
+   if(fallback.Length!=2||fallback[1].Xray==null)throw new Exception("native fallback missing");
+   var nativeConfig=XrayProfiles.Build(fallback[1],19709,"fixture-only-password",bootstrap);
+   if(nativeConfig["outbounds"]?[0]?["settings"]?["vnext"]?[0]?["address"]?.ToString()!="192.0.2.1")throw new Exception("bootstrap address");
+   if(nativeConfig["outbounds"]?[0]?["streamSettings"]?["tlsSettings"]?["serverName"]?.ToString()!="example.com")throw new Exception("TLS identity changed");
+   var bootConfig=Profiles.Build(profile,true,19707,"fixture-only",0,"","system",19708,bootstrap);
+   if(bootConfig["outbounds"]?[0]?["domain_resolver"]?.ToString()!="bootstrap")throw new Exception("bootstrap resolver");
+   if(args.Length>0){File.WriteAllText(Path.Combine(args[0],"bootstrap.json"),bootConfig.ToJsonString());File.WriteAllText(Path.Combine(args[0],"xray-bootstrap.json"),nativeConfig.ToJsonString());}
    Console.WriteLine("PROFILE_TESTS_OK");
  }
 }

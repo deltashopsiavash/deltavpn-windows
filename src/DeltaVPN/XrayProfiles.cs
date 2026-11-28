@@ -24,7 +24,7 @@ internal static class XrayProfiles {
         var s=u.Scheme.ToLowerInvariant();
         return new[]{"vless","vmess","trojan","ss","socks","socks4","socks5","hysteria2","hy2","wireguard","v2rayn"}.Contains(s)?s:"Other";
     }
-    public static Profile? Parse(string raw){
+    public static Profile? Parse(string raw,bool preferNative=false){
         try{
             if(raw.Length>262144)return null;
             if(raw.TrimStart().StartsWith("{")){
@@ -50,7 +50,7 @@ internal static class XrayProfiles {
             if(scheme is not ("vless" or "trojan"))return null;
             if(network is not ("xhttp" or "splithttp" or "http" or "h2" or "kcp" or "quic" or "tcp" or "raw" or "ws" or "grpc" or "httpupgrade"))return null;
             if(network is "tcp" or "raw" or "ws" or "grpc" or "httpupgrade"){
-                if(Profiles.ParseSing(raw)!=null)return null;
+                if(!preferNative&&Profiles.ParseSing(raw)!=null)return null;
             }
             if(!new[]{"","0","false","no","off"}.Contains(Q("allowInsecure"),StringComparer.OrdinalIgnoreCase)||!new[]{"","0","false","no","off"}.Contains(Q("insecure"),StringComparer.OrdinalIgnoreCase))return null;
             if(security is not ("none" or "tls" or "reality"))return null;
@@ -87,9 +87,37 @@ internal static class XrayProfiles {
             return new(D(u.Fragment.TrimStart('#')) is {Length:>0} name?name:scheme,raw,new JsonObject(),outbound);
         }catch{return null;}
     }
-    public static JsonObject Build(Profile profile,int port,string password)=>new(){
-        ["log"]=new JsonObject{["loglevel"]="none"},
+    static JsonObject BootstrappedOutbound(Profile profile,JsonObject? bootstrap){
+        var o=profile.Xray!.DeepClone().AsObject();
+        if(bootstrap==null||o["settings"] is not JsonObject settings)return o;
+        // The original domain remains the TLS/Reality identity. Pin only the actual server dial address.
+        foreach(var key in new[]{"vnext","servers"})if(settings[key] is JsonArray arr)
+            foreach(var n in arr.OfType<JsonObject>()){
+                var host=n["address"]?.ToString();
+                if(host==null||bootstrap[host] is not JsonArray ips||ips.Count==0)continue;
+                var ip=ips.Select(i=>i?.ToString()).FirstOrDefault(i=>i!=null&&System.Net.IPAddress.TryParse(i,out var addr)&&addr.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)??ips[0]?.ToString();
+                if(ip==null)continue;
+                if(o["streamSettings"] is JsonObject stream){
+                    string? security=stream["security"]?.ToString();
+                    string? tlsKey=security=="tls"?"tlsSettings":security=="reality"?"realitySettings":null;
+                    if(tlsKey!=null){
+                        if(stream[tlsKey] is not JsonObject)stream[tlsKey]=new JsonObject();
+                        var tls=stream[tlsKey]!.AsObject();
+                        if(string.IsNullOrWhiteSpace(tls["serverName"]?.ToString()))tls["serverName"]=host;
+                    }
+                    if(stream["network"]?.ToString() is "ws" && stream["wsSettings"] is JsonObject ws){
+                        if(ws["headers"] is not JsonObject)ws["headers"]=new JsonObject();
+                        if(ws["headers"]!.AsObject().All(h=>!h.Key.Equals("Host",StringComparison.OrdinalIgnoreCase)))ws["headers"]!["Host"]=host;
+                    }
+                }
+                n["address"]=ip;
+            }
+        return o;
+    }
+    public static JsonObject Build(Profile profile,int port,string password,JsonObject? bootstrap=null)=>new(){
+        ["log"]=new JsonObject{["loglevel"]="warning"},
+        ["dns"]=new JsonObject{["hosts"]=bootstrap?.DeepClone()??new JsonObject(),["servers"]=new JsonArray("localhost")},
         ["inbounds"]=new JsonArray(new JsonObject{["listen"]="127.0.0.1",["port"]=port,["protocol"]="socks",["settings"]=new JsonObject{["auth"]="password",["accounts"]=new JsonArray(new JsonObject{["user"]="delta",["pass"]=password}),["udp"]=true}}),
-        ["outbounds"]=new JsonArray(profile.Xray!.DeepClone())
+        ["outbounds"]=new JsonArray(BootstrappedOutbound(profile,bootstrap))
     };
 }

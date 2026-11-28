@@ -106,7 +106,7 @@ public partial class MainWindow:Window {
     }
     async void Tick(object? sender,EventArgs e){
         if(closing)return;var now=Environment.TickCount64;if(now-lastGuardCheck>=10000&&!busy){lastGuardCheck=now;_ = RefreshGuard();}
-        if(connected&&(!engine.Running||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
+        if(connected&&(!engine.Running||!Engine.TunnelPresent()||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
         if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){DownText.Text=Rate(speed.Down);UpText.Text=Rate(speed.Up);}}catch{}finally{sampling=false;}}}
         UpdateQuota();
         if(now-lastPoll>=30000&&!busy&&!polling){lastPoll=now;if(account==null&&token!=null){await Restore();return;}if(account!=null)await Poll();}
@@ -134,7 +134,7 @@ public partial class MainWindow:Window {
     async Task Connect(Profile? preferred){
         if(busy||guardBusy||token==null)return;busy=true;connectFailed=false;sequence++;
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        request.CancelAfter(TimeSpan.FromSeconds(85));connectAttempt=request;Render();
+        request.CancelAfter(TimeSpan.FromSeconds(150));connectAttempt=request;Render();
         string stage="ACCOUNT";
         Say(T("در حال بررسی اشتراک و اتصال…","Verifying subscription and connecting…"));
         try{
@@ -142,27 +142,62 @@ public partial class MainWindow:Window {
             if(!fresh.CanConnect||!fresh.Ready)throw new InvalidOperationException("ACCOUNT_OR_CATALOG");
             var p=rows.FirstOrDefault(r=>r.Profile.Raw==preferred?.Raw)?.Profile??rows.FirstOrDefault(r=>r.Profile.Name==preferred?.Name)?.Profile??selected;
             if(p==null)throw new InvalidOperationException("NO_PROFILE");
-            selected=p;stage="ENGINE";
-            try{await engine.Start(p,true,request.Token);}
-            catch(Exception)when(!request.IsCancellationRequested){await engine.Start(p,true,request.Token,"system");}
-            stage="GUARD";
-            int guard=await NetworkGuard.Run("status",request.Token);
-            if(guard==0){if(await NetworkGuard.Run("on",request.Token)!=0||await NetworkGuard.Run("status",request.Token)!=0)throw new InvalidOperationException("GUARD_REBIND");}
-            else if(guard!=1)throw new InvalidOperationException("GUARD_STATUS");
-            guardKnown=true;guardActive=guard==0;
-            stage="TUNNEL";request.Token.ThrowIfCancellationRequested();
-            if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("TUN_NOT_READY");
+            selected=p;
+            string failureCode="SERVER_UNREACHABLE";int ping=-1;Profile? working=null;
+            foreach(var candidate in Profiles.Alternatives(p)){
+                request.Token.ThrowIfCancellationRequested();
+                try{
+                    stage="BOOTSTRAP_DNS";
+                    var bootstrap=await Engine.Bootstrap(candidate,request.Token);
+                    stage="PROXY_PREFLIGHT";
+                    Say(T("در حال بررسی ارتباط واقعی با سرور…","Checking real server connectivity…"));
+                    await engine.Start(candidate,false,request.Token,bootstrap:bootstrap);
+                    ping=await engine.Ping(request.Token);
+                    if(ping<=0)throw new InvalidOperationException(engine.Failure is {Length:>0} why?why:"SERVER_UNREACHABLE");
+                    engine.Stop();
+                    foreach(var stack in new[]{"mixed","system"}){
+                        request.Token.ThrowIfCancellationRequested();
+                        try{
+                            stage="TUN_START";
+                            Say(T("سرور پاسخ داد؛ در حال راه‌اندازی تونل ویندوز…","Server responded; starting Windows tunnel…"));
+                            await engine.Start(candidate,true,request.Token,stack,bootstrap);
+                            stage="GUARD";
+                            int guard=await NetworkGuard.Run("status",request.Token);
+                            if(guard==0){if(await NetworkGuard.Run("on",request.Token)!=0||await NetworkGuard.Run("status",request.Token)!=0)throw new InvalidOperationException("GUARD_REBIND");}
+                            else if(guard!=1)throw new InvalidOperationException("GUARD_STATUS");
+                            guardKnown=true;guardActive=guard==0;
+                            stage="TUN_VERIFY";
+                            Say(T("در حال بررسی عبور اینترنت از تونل…","Verifying internet through the tunnel…"));
+                            if(await engine.Ping(request.Token)<=0)throw new InvalidOperationException("PROXY_AFTER_TUN");
+                            if(await engine.VerifyTunnel(request.Token)<=0)throw new InvalidOperationException("TUN_TRAFFIC_FAILED");
+                            if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("TUN_NOT_READY");
+                            working=candidate;break;
+                        }catch(Exception ex)when(!request.IsCancellationRequested){
+                            failureCode=SafeCode(ex,stage);engine.Stop();
+                        }
+                    }
+                    if(working!=null)break;
+                }catch(Exception ex)when(!request.IsCancellationRequested){
+                    failureCode=SafeCode(ex,stage);engine.Stop();
+                }
+            }
+            request.Token.ThrowIfCancellationRequested();
+            if(working==null)throw new InvalidOperationException(failureCode);
+            if(account?.CanConnect!=true)throw new InvalidOperationException("ACCOUNT_EXPIRED");
             connected=true;active=p;connectedAt=Environment.TickCount64;
-            Say(T("تونل برقرار شد؛ در حال بررسی اینترنت…","Tunnel established; checking internet…"));Render();
-            var ping=await engine.Ping(request.Token);
-            if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("ENGINE_EXIT");
-            var row=rows.FirstOrDefault(r=>r.Profile.Raw==p.Raw);if(row!=null){row.Ping=ping>0?ping+" ms":"—";row.Latency=ping;}
-            ServerList.Items.Refresh();
-            Say(ping>0?T("اتصال و دسترسی اینترنت تأیید شد","Connected; internet verified"):T("تونل برقرار است؛ پینگ اینترنت تأیید نشد","Tunnel established; internet probe unverified"));
+            var row=rows.FirstOrDefault(r=>r.Profile.Raw==p.Raw);if(row!=null){row.Ping=ping+" ms";row.Latency=ping;}
+            ServerList.Items.Refresh();Say(T("اتصال و عبور اینترنت تأیید شد","Connected; tunnel traffic verified"));
         }catch(ApiException ex)when(ex.Revoked){Reset();}
-        catch(OperationCanceledException){Stop();Say(T("درخواست اتصال متوقف شد","Connection request stopped"));}
-        catch(Exception ex){Stop();connectFailed=true;string code=ex is InvalidOperationException or TimeoutException?ex.Message:"";if(!Regex.IsMatch(code,"^[A-Z_]{3,40}$"))code=stage;Say(T("اتصال ناموفق: ","Connection failed: ")+code);}
+        catch(OperationCanceledException){Stop();Say(T("درخواست اتصال لغو شد یا مهلت آن پایان یافت","Connection cancelled or timed out"));}
+        catch(Exception ex){Stop();connectFailed=true;string code=SafeCode(ex,stage);Say(T("اتصال ناموفق: ","Connection failed: ")+code);WriteDiagnostic(code);}
         finally{connectAttempt=null;busy=false;if(!closing){Render();await RefreshGuard();}}
+    }
+    static string SafeCode(Exception ex,string stage){
+        string code=ex is InvalidOperationException or TimeoutException?ex.Message:"";
+        return Regex.IsMatch(code,"^[A-Z_]{3,40}$")?code:stage;
+    }
+    static void WriteDiagnostic(string code){
+        try{System.IO.Directory.CreateDirectory(SessionStore.Root);System.IO.File.WriteAllText(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt"),DateTimeOffset.Now.ToString("O")+" | "+code);}catch{}
     }
     void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;DownText.Text="0 B/s";UpText.Text="0 B/s";Render();}
     void Reset(){Stop();SessionStore.Clear();token=null;account=null;rows.Clear();selected=null;Filter();Say(T("نشست پایان یافته؛ دوباره وارد شوید.","Session ended; sign in again."));Render();}
@@ -178,7 +213,9 @@ public partial class MainWindow:Window {
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);deadline.CancelAfter(TimeSpan.FromMinutes(2));
                 foreach(var r in rows.ToArray()){
                     if(deadline.IsCancellationRequested)break;int ms=-1;
-                    using var probe=new Engine();try{await probe.Start(r.Profile,false,deadline.Token);ms=await probe.Ping(deadline.Token);}catch{}
+                    foreach(var candidate in Profiles.Alternatives(r.Profile)){
+                        using var probe=new Engine();try{var bootstrap=await Engine.Bootstrap(candidate,deadline.Token);await probe.Start(candidate,false,deadline.Token,bootstrap:bootstrap);ms=await probe.Ping(deadline.Token);if(ms>0)break;}catch{if(deadline.IsCancellationRequested)break;}
+                    }
                     r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");r.Latency=ms;ServerList.Items.Refresh();
                     if(ms>0&&ms<bestTime){bestTime=ms;best=r.Profile;}
                 }Say(best==null?T("هیچ سروری پاسخ نداد.","No server responded."):T("تست پینگ پایان یافت.","Latency test complete."));

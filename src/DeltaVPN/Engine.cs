@@ -17,6 +17,9 @@ namespace DeltaVPN;
 internal sealed class Engine : IDisposable {
     private Process? process;private SafeFileHandle? job;private HttpClient? http,probeHttp;private int port,mixedPort;
     private string lastFailure="";
+    private bool tunnel;
+    internal string Failure=>Volatile.Read(ref lastFailure);
+    static readonly string[] HealthUrls={"https://www.gstatic.com/generate_204","https://cp.cloudflare.com/generate_204","https://www.microsoft.com/favicon.ico"};
     private string? temp,xrayTemp;
     private Process? xray;
     private SafeFileHandle? xrayJob;
@@ -24,8 +27,8 @@ internal sealed class Engine : IDisposable {
     public bool Running=>process is {HasExited:false}&&(xray==null||!xray.HasExited);
     public static string Binary=>Path.Combine(AppContext.BaseDirectory,"core","sing-box.exe");
     static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();int p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
-    public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed"){
-        Stop();if(!File.Exists(Binary))throw new InvalidOperationException("VPN engine missing");
+    public async Task Start(Profile profile,bool tun,CancellationToken ct,string stack="mixed",System.Text.Json.Nodes.JsonObject? bootstrap=null){
+        Stop();tunnel=tun;if(!File.Exists(Binary))throw new InvalidOperationException("ENGINE_MISSING");
         Directory.CreateDirectory(SessionStore.Root);temp=Path.Combine(SessionStore.Root,"config-"+Guid.NewGuid().ToString("N")+".json");
         port=Port();mixedPort=Port();while(mixedPort==port)mixedPort=Port();string secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));lastFailure="";
         try{
@@ -34,12 +37,15 @@ internal sealed class Engine : IDisposable {
                 if(!File.Exists(XrayBinary))throw new InvalidOperationException("Xray engine missing");
                 xp=Port();while(xp==port||xp==mixedPort)xp=Port();xpass=Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
                 xrayTemp=Path.Combine(SessionStore.Root,"xray-"+Guid.NewGuid().ToString("N")+".json");
-                File.WriteAllText(xrayTemp,XrayProfiles.Build(profile,xp,xpass).ToJsonString());
+                File.WriteAllText(xrayTemp,XrayProfiles.Build(profile,xp,xpass,bootstrap).ToJsonString());
                 using(var test=Process.Start(InfoFor(XrayBinary,"run","-test","-c",xrayTemp))??throw new InvalidOperationException()){
                     try{await test.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{test.Kill(true);}catch{}throw;}
                     if(test.ExitCode!=0)throw new InvalidOperationException("XRAY_CONFIG_REJECTED");
                 }
-                xray=Process.Start(InfoFor(XrayBinary,"run","-c",xrayTemp))??throw new InvalidOperationException();
+                var xi=InfoFor(XrayBinary,"run","-c",xrayTemp);xi.RedirectStandardError=true;xi.RedirectStandardOutput=true;
+                xray=Process.Start(xi)??throw new InvalidOperationException("XRAY_START");
+                DataReceivedEventHandler capture=(_,args)=>{if(args.Data is string line){var reason=Classify(line);if(reason!="")Volatile.Write(ref lastFailure,reason);}};
+                xray.ErrorDataReceived+=capture;xray.OutputDataReceived+=capture;xray.BeginErrorReadLine();xray.BeginOutputReadLine();
                 xrayJob=KillJob.Create(xray);
                 bool ready=false;
                 for(int i=0;i<40;i++){
@@ -49,7 +55,7 @@ internal sealed class Engine : IDisposable {
                 }
                 if(!ready)throw new TimeoutException("XRAY_NOT_READY");
             }
-            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass,stack,mixedPort).ToJsonString());
+            File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret,xp,xpass,stack,mixedPort,bootstrap).ToJsonString());
             var check=Info("check","-c",temp);using(var p=Process.Start(check)??throw new InvalidOperationException()){
                 try{await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{p.Kill(true);}catch{}throw;}
                 if(p.ExitCode!=0)throw new InvalidOperationException("SING_CONFIG_REJECTED");
@@ -73,22 +79,63 @@ internal sealed class Engine : IDisposable {
         if(line.Contains("access is denied",StringComparison.OrdinalIgnoreCase)||line.Contains("permission denied",StringComparison.OrdinalIgnoreCase))return "ACCESS_DENIED";
         if(line.Contains("wintun",StringComparison.OrdinalIgnoreCase)||line.Contains("create tun",StringComparison.OrdinalIgnoreCase))return "TUN_DRIVER";
         if(line.Contains("address already in use",StringComparison.OrdinalIgnoreCase))return "PORT_IN_USE";
-        if(line.Contains("no such host",StringComparison.OrdinalIgnoreCase))return "DNS_RESOLUTION";
+        if(line.Contains("no such host",StringComparison.OrdinalIgnoreCase)||line.Contains("failed to lookup",StringComparison.OrdinalIgnoreCase))return "DNS_RESOLUTION";
+        if(line.Contains("certificate",StringComparison.OrdinalIgnoreCase)||line.Contains("tls handshake",StringComparison.OrdinalIgnoreCase))return "TLS_HANDSHAKE";
+        if(line.Contains("connection refused",StringComparison.OrdinalIgnoreCase))return "SERVER_REFUSED";
+        if(line.Contains("i/o timeout",StringComparison.OrdinalIgnoreCase)||line.Contains("connection timed out",StringComparison.OrdinalIgnoreCase))return "SERVER_TIMEOUT";
         return "";
     }
     public static bool TunnelPresent()=>System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.Name.Equals("DeltaVPN",StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(u=>u.Address.ToString()=="172.19.0.1"));
     static ProcessStartInfo Info(params string[] args)=>InfoFor(Binary,args);
     static ProcessStartInfo InfoFor(string binary,params string[] args){var i=new ProcessStartInfo(binary){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(binary)!};foreach(var arg in args)i.ArgumentList.Add(arg);return i;}
-    public async Task<int> Ping(CancellationToken ct){
-        if(http==null||!Running)return -1;
-        // Test a real HTTP request through the private authenticated loopback proxy.
-        if(probeHttp!=null)foreach(var url in new[]{"https://cp.cloudflare.com/generate_204","https://www.gstatic.com/generate_204"}){
-            try{var watch=Stopwatch.StartNew();using var r=await probeHttp.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);if(r.IsSuccessStatusCode)return (int)Math.Max(1,watch.ElapsedMilliseconds);}
-            catch(HttpRequestException){}catch(TaskCanceledException)when(!ct.IsCancellationRequested){}
+    static async Task<int> Probe(HttpClient client,CancellationToken ct){
+        foreach(var url in HealthUrls){
+            ct.ThrowIfCancellationRequested();
+            try{
+                var watch=Stopwatch.StartNew();
+                using var r=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);
+                bool ok=url.EndsWith("generate_204",StringComparison.Ordinal)?r.StatusCode==HttpStatusCode.NoContent:r.IsSuccessStatusCode;
+                if(ok)return (int)Math.Max(1,watch.ElapsedMilliseconds);
+            }catch(HttpRequestException){}catch(TaskCanceledException)when(!ct.IsCancellationRequested){}
         }
-        foreach(var url in new[]{"https://www.google.com/generate_204","https://www.microsoft.com/favicon.ico"}){
-            try{using var r=await http.GetAsync("/proxies/proxy/delay?timeout=6000&url="+Uri.EscapeDataString(url),ct);if(r.IsSuccessStatusCode){using var j=JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));if(j.RootElement.TryGetProperty("delay",out var d)&&d.GetInt32()>0)return d.GetInt32();}}catch(HttpRequestException){}catch(TaskCanceledException)when(!ct.IsCancellationRequested){}
-        }return -1;
+        return -1;
+    }
+    public async Task<int> Ping(CancellationToken ct){
+        if(probeHttp==null||!Running)return -1;
+        return await Probe(probeHttp,ct);
+    }
+    // This second probe must enter the Windows TUN, rather than the private proxy.
+    // Bind its TCP socket to the tunnel's own address; never fall back to the physical NIC.
+    public async Task<int> VerifyTunnel(CancellationToken ct){
+        if(!tunnel||!Running||!TunnelPresent())return -1;
+        using var handler=new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(6)};
+        handler.ConnectCallback=async (context,cancel)=>{
+            var ips=await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host,cancel);
+            foreach(var ip in ips.Where(x=>x.AddressFamily==AddressFamily.InterNetwork)){
+                var socket=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
+                try{
+                    socket.Bind(new IPEndPoint(IPAddress.Parse("172.19.0.1"),0));
+                    await socket.ConnectAsync(new IPEndPoint(ip,context.DnsEndPoint.Port),cancel);
+                    return new NetworkStream(socket,true);
+                }catch{socket.Dispose();cancel.ThrowIfCancellationRequested();}
+            }
+            throw new HttpRequestException("TUN TCP probe failed");
+        };
+        using var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(8)};
+        return await Probe(client,ct);
+    }
+    // Resolve control-plane and outer proxy names BEFORE installing strict TUN DNS rules.
+    // Preserve TLS hostnames; use these addresses only as a bootstrap DNS cache.
+    public static async Task<System.Text.Json.Nodes.JsonObject> Bootstrap(Profile p,CancellationToken ct){
+        var result=new System.Text.Json.Nodes.JsonObject();
+        foreach(var host in Profiles.BootstrapHosts(p).Distinct(StringComparer.OrdinalIgnoreCase)){
+            if(string.IsNullOrWhiteSpace(host)||IPAddress.TryParse(host,out _))continue;
+            var addresses=await Dns.GetHostAddressesAsync(host,ct);
+            var usable=addresses.Where(x=>!IPAddress.IsLoopback(x)&&!x.Equals(IPAddress.Any)&&!x.Equals(IPAddress.IPv6Any)).Distinct().Take(16).ToArray();
+            if(usable.Length==0)throw new InvalidOperationException("BOOTSTRAP_DNS");
+            result[host]=new System.Text.Json.Nodes.JsonArray(usable.Select(x=>(System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(x.ToString())).ToArray());
+        }
+        return result;
     }
     public async Task<(long Down,long Up)> Traffic(CancellationToken ct){
         if(http==null||!Running)return(0,0);
