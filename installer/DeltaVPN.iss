@@ -25,4 +25,5 @@ Name: "{autodesktop}\Delta VPN"; Filename: "{app}\DeltaVPN.exe"; Tasks: desktopi
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"
 [Run]
-Filename: "{app}\DeltaVPN.exe"; Description: "Launch Delta VPN"; Flags: nowait postinstall skipifsilent
+; Use the Windows shell so the requireAdministrator manifest can request UAC.
+Filename: "{app}\DeltaVPN.exe"; Description: "Launch Delta VPN"; WorkingDir: "{app}"; Verb: "runas"; Flags: shellexec nowait postinstall skipifsilent
