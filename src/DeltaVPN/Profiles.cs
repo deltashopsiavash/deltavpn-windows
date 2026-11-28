@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace DeltaVPN;
-internal sealed record Profile(string Name,string Raw,JsonObject Outbound) {
+internal sealed record Profile(string Name,string Raw,JsonObject Outbound,JsonObject? Xray=null) {
     public override string ToString()=>Name;
 }
 internal static class Profiles {
@@ -16,6 +16,11 @@ internal static class Profiles {
     static Dictionary<string,string> Query(string q)=>q.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Split('=',2)).ToDictionary(x=>Decode(x[0]),x=>x.Length==2?Decode(x[1]):"",StringComparer.OrdinalIgnoreCase);
     static string B64(string s){s=s.Replace('-','+').Replace('_','/');return Encoding.UTF8.GetString(Convert.FromBase64String(s.PadRight((s.Length+3)/4*4,'=')));}
     public static Profile? Parse(string raw) {
+        var native=XrayProfiles.Parse(raw);
+        if(native!=null)return native;
+        return ParseSing(raw);
+    }
+    internal static Profile? ParseSing(string raw) {
         try{
             if(raw.Length>16384)return null;
             if(raw.StartsWith("vmess://",StringComparison.OrdinalIgnoreCase)){
@@ -71,14 +76,16 @@ internal static class Profiles {
         if(type=="httpupgrade"){var t=new JsonObject{["type"]="httpupgrade",["path"]=path==""?"/":path};if(host!="")t["host"]=host;o["transport"]=t;return true;}
         return false;
     }
-    public static JsonObject Build(Profile profile,bool tun,int port,string secret) {
+    public static JsonObject Build(Profile profile,bool tun,int port,string secret,int xrayPort=0,string xrayPassword="") {
         var inbound=tun?new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="DeltaVPN",["address"]=new JsonArray("172.19.0.1/30","fdfe:dcba:9876::1/126"),["auto_route"]=true,["strict_route"]=true,["stack"]="mixed"}:new JsonObject{["type"]="mixed",["tag"]="test-in",["listen"]="127.0.0.1",["listen_port"]=0};
         var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["outbound"]="direct"});
+        if(xrayPort>0)rules.Insert(0,new JsonObject{["process_name"]=new JsonArray("xray.exe"),["outbound"]="direct"});
+        var proxy=xrayPort>0?new JsonObject{["type"]="socks",["tag"]="proxy",["server"]="127.0.0.1",["server_port"]=xrayPort,["version"]="5",["username"]="delta",["password"]=xrayPassword}:profile.Outbound.DeepClone();
         return new JsonObject {
             ["log"]=new JsonObject{["level"]="error",["timestamp"]=true},
             ["dns"]=new JsonObject{["servers"]=new JsonArray(new JsonObject{["type"]="local",["tag"]="local"},new JsonObject{["type"]="https",["tag"]="remote",["server"]="1.1.1.1",["detour"]="proxy"}),["rules"]=new JsonArray(new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["server"]="local"}),["final"]="remote"},
             ["inbounds"]=tun?new JsonArray(inbound):new JsonArray(),
-            ["outbounds"]=new JsonArray(profile.Outbound.DeepClone(),new JsonObject{["type"]="direct",["tag"]="direct"}),
+            ["outbounds"]=new JsonArray(proxy,new JsonObject{["type"]="direct",["tag"]="direct"}),
             ["route"]=new JsonObject{["auto_detect_interface"]=true,["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},
             ["experimental"]=new JsonObject{["clash_api"]=new JsonObject{["external_controller"]="127.0.0.1:"+port,["secret"]=secret}}
         };

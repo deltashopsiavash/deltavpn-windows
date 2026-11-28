@@ -42,8 +42,10 @@ public partial class MainWindow:Window {
                 string? old=selected?.Raw;string? oldName=selected?.Name;rows=profiles.Select(p=>new Row(p,rows.FirstOrDefault(r=>r.Profile.Raw==p.Raw)?.Ping??"—")).ToList();
                 selected=profiles.FirstOrDefault(p=>p.Raw==old)??profiles.FirstOrDefault(p=>p.Name==oldName)??profiles.FirstOrDefault();
                 revision=a.Revision;reconnect=a.Reconnect;lastCatalog=Environment.TickCount64;Filter();
-                ServerNote.Text=a.Configs.Length>profiles.Count?T("بعضی کانفیگ‌ها در نسخه آزمایشی پشتیبانی نمی‌شوند.","Some profiles are unsupported in this preview."):T("سرورها از اشتراک شما دریافت شده‌اند.","Servers loaded from your subscription.");
+                var counts=string.Join(" · ",a.Configs.GroupBy(XrayProfiles.Kind).Select(g=>g.Key+": "+g.Count()));
+                ServerNote.Text=profiles.Count+" / "+a.Configs.Length+" "+T("سرور قابل استفاده","supported servers")+(a.Configs.Length>profiles.Count?"\n"+counts+"\n"+T("بعضی فرمت‌ها پشتیبانی نمی‌شوند.","Some formats are unsupported."):"");
             }else if(a.CanConnect)ServerNote.Text=T("دریافت سرورها موقتاً ناموفق است.","Server catalog temporarily unavailable.");
+        }else if(catalog&&!a.Ready){ServerNote.Text=T("سرور ربات هنوز کانفیگ‌ها را تحویل نداده؛ دوباره تلاش می‌شود.","API catalog unavailable; retrying.");
         }
         if(!a.CanConnect&&connected)Stop();Render();
     }
