@@ -21,14 +21,54 @@ public partial class MainWindow:Window {
     static MainWindow(){singleton=new Mutex(true,"Local\\DeltaVPN.Desktop",out bool created);firstInstance=created;}
     Account? account;string? token;Profile? selected,active;List<Row> rows=new();bool busy,polling,sampling,connected,english,closing;long connectedAt,lastPoll,lastVerified,lastCatalog;long revision,reconnect;int sequence;
     string purchase="deltavpn1bot",support="delta_vpn12";
-    sealed class Row(Profile p,string ping="—"){public Profile Profile{get;}=p;public string Name=>Profile.Name;public string Ping{get;set;}=ping;}
+    bool guardActive,guardKnown,guardBusy,connectFailed;long lastGuardCheck;
+    CancellationTokenSource? connectAttempt;
+    async Task RefreshGuard(){
+        if(guardBusy||closing)return;guardBusy=true;
+        try{int status=await NetworkGuard.Run("status");guardKnown=status is 0 or 1;guardActive=status==0;}
+        catch{guardKnown=false;}finally{guardBusy=false;if(!closing)Render();}
+    }
+    async Task SecurityToggle(){
+        if(guardBusy||busy)return;
+        guardBusy=true;
+        try{
+            int status=await NetworkGuard.Run("status");
+            if(status==1&&!connected){Say(T("ابتدا به دلتا متصل شوید، سپس کیل سوئیچ را فعال کنید.","Connect to Delta before enabling Kill Switch."));return;}
+            if(status==1&&MessageBox.Show(T("پس از قطع VPN اینترنت مسدود می‌ماند؛ برای آزادسازی، کیل سوئیچ را خاموش کنید. فعال شود؟","Internet stays blocked after VPN disconnects. Disable Kill Switch to restore access. Enable?"),"Delta VPN",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+            int result=await NetworkGuard.Run(status==1?"on":"off");
+            int confirmed=await NetworkGuard.Run("status");
+            guardKnown=confirmed is 0 or 1;guardActive=confirmed==0;
+            if(result!=0||!guardKnown||guardActive!=(status==1))Say(T("تغییر کیل سوئیچ تأیید نشد؛ دوباره بررسی کنید.","Kill Switch change not confirmed; check again."));
+            else Say(guardActive?T("کیل سوئیچ فعال شد","Kill Switch enabled"):T("کیل سوئیچ خاموش شد","Kill Switch disabled"));
+        }catch{guardKnown=false;Say(T("خطای فیلتر شبکه ویندوز","Windows network filter error"));}
+        finally{guardBusy=false;Render();}
+    }
+    async void Security_Click(object sender,RoutedEventArgs e)=>await SecurityToggle();
+    void Min_Click(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
+    void Max_Click(object sender,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
+    void Close_Click(object sender,RoutedEventArgs e)=>Close();
+    sealed class Row(Profile p,string ping="—"){
+        public Profile Profile{get;}=p;public string Name=>Profile.Name;public string Ping{get;set;}=ping;
+        public int Latency{get;set;}=int.TryParse(ping.Replace(" ms",""),out int value)?value:-1;
+        public string Country=>CountryCode(Name);
+        public bool IsActive{get;set;}
+        static string CountryCode(string name){
+            if(Regex.IsMatch(name,@"آلمان|Germany|Deutschland|🇩🇪|\bDE\b",RegexOptions.IgnoreCase))return "DE";
+            if(Regex.IsMatch(name,@"هلند|Netherlands|Holland|🇳🇱|\bNL\b",RegexOptions.IgnoreCase))return "NL";
+            if(Regex.IsMatch(name,@"فنلاند|Finland|🇫🇮|\bFI\b",RegexOptions.IgnoreCase))return "FI";
+            if(Regex.IsMatch(name,@"فرانسه|France|🇫🇷|\bFR\b",RegexOptions.IgnoreCase))return "FR";
+            if(Regex.IsMatch(name,@"انگلیس|بریتانیا|United Kingdom|🇬🇧|\bUK\b",RegexOptions.IgnoreCase))return "GB";
+            if(Regex.IsMatch(name,@"آمریکا|United States|🇺🇸|\bUS\b",RegexOptions.IgnoreCase))return "US";
+            return "";
+        }
+    }
     string T(string fa,string en)=>english?en:fa;
     public MainWindow(){
         InitializeComponent();if(!firstInstance){Loaded+=(_,_)=>Close(); }
         tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Shield,Text="Delta VPN",Visible=firstInstance};
         var menu=new Forms.ContextMenuStrip();menu.Items.Add("Open",null,(_,_)=>Dispatcher.Invoke(ShowWindow));menu.Items.Add("Connect / Disconnect",null,(_,_)=>Dispatcher.Invoke(async()=>await Toggle()));menu.Items.Add("Exit",null,(_,_)=>Dispatcher.Invoke(()=>{closing=true;Close();}));tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowWindow);
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};IsVisibleChanged+=(_,_)=>{if(IsVisible)Power.Resume();else Power.Pause();};
-        Loaded+=async(_,_)=>{if(!firstInstance)return;tick.Tick+=Tick;tick.Start();await Contacts();token=SessionStore.Read();if(token!=null)await Restore();};
+        Loaded+=async(_,_)=>{if(!firstInstance)return;tick.Tick+=Tick;tick.Start();await RefreshGuard();await Contacts();token=SessionStore.Read();if(token!=null)await Restore();};
         Render();
     }
     void ShowWindow(){Show();WindowState=WindowState.Normal;Activate();}
@@ -65,7 +105,7 @@ public partial class MainWindow:Window {
         catch{Say(T("ارتباط با سرور ناموفق بود.","Server connection failed."));}finally{busy=false;Render();}
     }
     async void Tick(object? sender,EventArgs e){
-        if(closing)return;var now=Environment.TickCount64;
+        if(closing)return;var now=Environment.TickCount64;if(now-lastGuardCheck>=10000&&!busy){lastGuardCheck=now;_ = RefreshGuard();}
         if(connected&&(!engine.Running||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
         if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){DownText.Text="↓  "+Rate(speed.Down);UpText.Text="↑  "+Rate(speed.Up);}}catch{}finally{sampling=false;}}}
         UpdateQuota();
@@ -90,22 +130,41 @@ public partial class MainWindow:Window {
         catch{/* transient API errors retain credentials; a connected session has a bounded freshness deadline */}
         finally{polling=false;}
     }
-    async Task Toggle(){if(connected){Stop();Say(T("اتصال قطع شد","Disconnected"));return;}if(busy)return;await Connect(selected);}
+    async Task Toggle(){if(connectAttempt!=null){connectAttempt.Cancel();return;}if(connected){Stop();Say(T("اتصال قطع شد","Disconnected"));return;}if(busy||guardBusy)return;await Connect(selected);}
     async Task Connect(Profile? preferred){
-        if(busy||token==null)return;busy=true;sequence++;Render();Say(T("در حال بررسی اشتراک و اتصال…","Verifying subscription and connecting…"));
+        if(busy||guardBusy||token==null)return;busy=true;connectFailed=false;sequence++;
+        using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        request.CancelAfter(TimeSpan.FromSeconds(85));connectAttempt=request;Render();
+        string stage="ACCOUNT";
+        Say(T("در حال بررسی اشتراک و اتصال…","Verifying subscription and connecting…"));
         try{
-            var fresh=await api.Session(token,lifetime.Token);Apply(fresh,true);
-            if(!fresh.CanConnect||!fresh.Ready)throw new InvalidOperationException();
+            var fresh=await api.Session(token,request.Token);Apply(fresh,true);
+            if(!fresh.CanConnect||!fresh.Ready)throw new InvalidOperationException("ACCOUNT_OR_CATALOG");
             var p=rows.FirstOrDefault(r=>r.Profile.Raw==preferred?.Raw)?.Profile??rows.FirstOrDefault(r=>r.Profile.Name==preferred?.Name)?.Profile??selected;
-            if(p==null)throw new InvalidOperationException();
-            selected=p;await engine.Start(p,true,lifetime.Token);
-            if(await engine.Ping(lifetime.Token)<=0)throw new InvalidOperationException("Tunnel health check failed");
-            connected=true;active=p;connectedAt=Environment.TickCount64;Say(T("اتصال برقرار است","Connected"));
+            if(p==null)throw new InvalidOperationException("NO_PROFILE");
+            selected=p;stage="ENGINE";
+            try{await engine.Start(p,true,request.Token);}
+            catch(Exception)when(!request.IsCancellationRequested){await engine.Start(p,true,request.Token,"system");}
+            stage="GUARD";
+            int guard=await NetworkGuard.Run("status",request.Token);
+            if(guard==0){if(await NetworkGuard.Run("on",request.Token)!=0||await NetworkGuard.Run("status",request.Token)!=0)throw new InvalidOperationException("GUARD_REBIND");}
+            else if(guard!=1)throw new InvalidOperationException("GUARD_STATUS");
+            guardKnown=true;guardActive=guard==0;
+            stage="TUNNEL";request.Token.ThrowIfCancellationRequested();
+            if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("TUN_NOT_READY");
+            connected=true;active=p;connectedAt=Environment.TickCount64;
+            Say(T("تونل برقرار شد؛ در حال بررسی اینترنت…","Tunnel established; checking internet…"));Render();
+            var ping=await engine.Ping(request.Token);
+            if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("ENGINE_EXIT");
+            var row=rows.FirstOrDefault(r=>r.Profile.Raw==p.Raw);if(row!=null){row.Ping=ping>0?ping+" ms":"—";row.Latency=ping;}
+            ServerList.Items.Refresh();
+            Say(ping>0?T("اتصال و دسترسی اینترنت تأیید شد","Connected; internet verified"):T("تونل برقرار است؛ پینگ اینترنت تأیید نشد","Tunnel established; internet probe unverified"));
         }catch(ApiException ex)when(ex.Revoked){Reset();}
-        catch{Stop();Say(T("اتصال ناموفق بود؛ کانفیگ، دسترسی شبکه یا موتور را بررسی کنید.","Connection failed; check profile, network or engine."));}
-        finally{busy=false;Render();}
+        catch(OperationCanceledException){Stop();Say(T("درخواست اتصال متوقف شد","Connection request stopped"));}
+        catch(Exception ex){Stop();connectFailed=true;string code=ex is InvalidOperationException or TimeoutException?ex.Message:"";if(!Regex.IsMatch(code,"^[A-Z_]{3,40}$"))code=stage;Say(T("اتصال ناموفق: ","Connection failed: ")+code);}
+        finally{connectAttempt=null;busy=false;if(!closing){Render();await RefreshGuard();}}
     }
-    void Stop(){sequence++;engine.Stop();connected=false;active=null;connectedAt=0;DownText.Text="↓  0 B/s";UpText.Text="↑  0 B/s";Render();}
+    void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;DownText.Text="↓  0 B/s";UpText.Text="↑  0 B/s";Render();}
     void Reset(){Stop();SessionStore.Clear();token=null;account=null;rows.Clear();selected=null;Filter();Say(T("نشست پایان یافته؛ دوباره وارد شوید.","Session ended; sign in again."));Render();}
     async void Power_Click(object sender,RoutedEventArgs e)=>await Toggle();
     async void Ping_Click(object sender,RoutedEventArgs e)=>await Test(false);
@@ -113,14 +172,14 @@ public partial class MainWindow:Window {
     async Task Test(bool quick){
         if(busy||token==null||quick&&connected)return;busy=true;sequence++;Render();Say(T("در حال تست واقعی پینگ…","Testing real latency…"));Profile? best=null;int bestTime=int.MaxValue;
         try{
-            if(connected){int ms=await engine.Ping(lifetime.Token);var r=rows.FirstOrDefault(x=>x.Profile.Raw==active?.Raw);if(r!=null)r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");Say(ms>0?ms+" ms":T("پینگ ناموفق","Ping failed"));}
+            if(connected){int ms=await engine.Ping(lifetime.Token);var r=rows.FirstOrDefault(x=>x.Profile.Raw==active?.Raw);if(r!=null){r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");r.Latency=ms;}Say(ms>0?ms+" ms":T("پینگ ناموفق","Ping failed"));}
             else{
                 var a=await api.Session(token,lifetime.Token);Apply(a,true);if(!a.CanConnect||!a.Ready)throw new InvalidOperationException();
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);deadline.CancelAfter(TimeSpan.FromMinutes(2));
                 foreach(var r in rows.ToArray()){
                     if(deadline.IsCancellationRequested)break;int ms=-1;
                     using var probe=new Engine();try{await probe.Start(r.Profile,false,deadline.Token);ms=await probe.Ping(deadline.Token);}catch{}
-                    r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");ServerList.Items.Refresh();
+                    r.Ping=ms>0?ms+" ms":T("ناموفق","Failed");r.Latency=ms;ServerList.Items.Refresh();
                     if(ms>0&&ms<bestTime){bestTime=ms;best=r.Profile;}
                 }Say(best==null?T("هیچ سروری پاسخ نداد.","No server responded."):T("تست پینگ پایان یافت.","Latency test complete."));
             }
@@ -133,7 +192,7 @@ public partial class MainWindow:Window {
     void UpdateQuota(){if(account==null)return;var a=account;double percent=Math.Clamp(100.0*a.Remaining/a.Limit,0,100);QuotaText.Text=percent.ToString("0")+"%";QuotaBar.Value=percent;QuotaArc.StrokeDashArray=new System.Windows.Media.DoubleCollection{Math.Max(.01,percent*0.3186),Math.Max(.01,(100-percent)*0.3186)};NameText.Text=a.Name;VolumeText.Text=T("باقی‌مانده: ","Remaining: ")+(a.Remaining/1073741824.0).ToString("0.###")+" / "+(a.Limit/1073741824.0).ToString("0.###")+" GB";ExpiryText.Text=T("اعتبار: ","Validity: ")+TimeSpan.FromSeconds(a.Seconds).Days+T(" روز"," days")+" "+TimeSpan.FromSeconds(a.Seconds).Hours+"h";}
     static string FormatTime(long s)=>string.Format("{0:00}:{1:00}:{2:00}",s/3600,s/60%60,s%60);
     static string Rate(long b)=>b>=1048576?(b/1048576.0).ToString("0.00")+" MB/s":b>=1024?(b/1024.0).ToString("0.0")+" KB/s":Math.Max(0,b)+" B/s";
-    void Render(){if(!IsInitialized)return;LoginPage.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;Dashboard.Visibility=account==null?Visibility.Collapsed:Visibility.Visible;Power.State(connected,busy);Power.IsEnabled=connected||!busy&&account?.CanConnect==true&&rows.Count>0;TimerPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;PingButton.IsEnabled=!busy&&account?.CanConnect==true&&rows.Count>0;QuickButton.IsEnabled=!busy&&!connected&&account?.CanConnect==true&&rows.Count>0;ServerList.IsEnabled=!busy&&!connected;LoginButton.IsEnabled=!busy;LogoutNav.IsEnabled=!busy;UpdateQuota();tray.Text=connected?"Delta VPN • Connected":"Delta VPN";}
+    void Render(){if(!IsInitialized)return;LoginPage.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;Dashboard.Visibility=account==null?Visibility.Collapsed:Visibility.Visible;Power.State(connected,busy,connectFailed);Power.IsEnabled=connectAttempt!=null||connected||!busy&&!guardBusy&&account?.CanConnect==true&&rows.Count>0;TimerPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;PingButton.IsEnabled=!busy&&account?.CanConnect==true&&rows.Count>0;QuickButton.IsEnabled=!busy&&!connected&&account?.CanConnect==true&&rows.Count>0;ServerList.IsEnabled=!busy&&!connected;LoginButton.IsEnabled=!busy;LogoutNav.IsEnabled=!busy;UpdateQuota();foreach(var r in rows)r.IsActive=connected&&r.Profile.Raw==active?.Raw;ServerList.Items.Refresh();SecurityNav.Content=guardKnown?(guardActive?T("کیل سوئیچ: فعال","Kill Switch: on"):T("کیل سوئیچ: خاموش","Kill Switch: off")):T("کیل سوئیچ: نامشخص","Kill Switch: unknown");SecurityNav.Foreground=new System.Windows.Media.SolidColorBrush(guardActive&&guardKnown?System.Windows.Media.Color.FromRgb(53,232,160):System.Windows.Media.Color.FromRgb(234,246,255));SecurityNav.IsEnabled=!busy&&!guardBusy;LoginGuard.Visibility=guardActive||!guardKnown?Visibility.Visible:Visibility.Collapsed;LoginGuard.IsEnabled=!busy&&!guardBusy;tray.Text=connected?"Delta VPN • Connected":"Delta VPN";}
     void Home_Click(object sender,RoutedEventArgs e)=>Power.Focus();
     void Servers_Click(object sender,RoutedEventArgs e)=>SearchInput.Focus();
     void Account_Click(object sender,RoutedEventArgs e){if(account!=null)MessageBox.Show(NameText.Text+"\n"+VolumeText.Text+"\n"+ExpiryText.Text,"Delta VPN");}
@@ -150,5 +209,5 @@ public partial class MainWindow:Window {
     void Language_Click(object sender,RoutedEventArgs e){
         english=!english;LoginCaption.Text=T("ورود به حساب دلتا","Sign in to Delta");UserLabel.Text=T("نام کاربری","Username");PassLabel.Text=T("رمز عبور","Password");LoginButton.Content=T("ورود به حساب","Sign in");LoginSupport.Content=SupportNav.Content=T("پشتیبانی","Support");LoginBuy.Content=BuyNav.Content=T("خرید اشتراک","Buy subscription");HomeNav.Content=T("صفحه اصلی","Home");ServersNav.Content=T("سرورها","Servers");DevicesNav.Content=T("دستگاه‌های من","My devices");AccountNav.Content=AccountHeader.Text=T("حساب و اشتراک","Account & subscription");NewsNav.Content=T("اعلان‌ها","News");UpdateNav.Content=T("به‌روزرسانی برنامه","App updates");LogoutNav.Content=T("خروج از حساب","Sign out");ServersHeader.Text=T("سرورهای قابل اتصال","Available servers");TimerLabel.Text=T("مدت اتصال","Connection duration");PingButton.Content=T("تست پینگ","Ping test");QuickButton.Content=T("⚡ اتصال سریع","⚡ Quick connect");Say(connected?T("اتصال برقرار است","Connected"):T("برای اتصال لمس کنید","Tap to connect"));Render();
     }
-    protected override void OnClosing(CancelEventArgs e){if(!closing&&connected){e.Cancel=true;Hide();return;}closing=true;tick.Stop();lifetime.Cancel();engine.Dispose();tray.Visible=false;tray.Dispose();base.OnClosing(e);}
+    protected override void OnClosing(CancelEventArgs e){if(!closing&&connected){e.Cancel=true;Hide();return;}closing=true;connectAttempt?.Cancel();tick.Stop();lifetime.Cancel();engine.Dispose();tray.Visible=false;tray.Dispose();base.OnClosing(e);}
 }

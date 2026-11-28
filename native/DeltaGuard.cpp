@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
+#include <initguid.h>
 #include <fwpmu.h>
 #include <netioapi.h>
 #include <cstdio>
@@ -24,7 +25,7 @@ static DWORD Add(HANDLE h,int idx,const GUID& layer,FWP_ACTION_TYPE action,UINT8
 }
 static DWORD Install(HANDLE h,wchar_t** paths,bool validate){
     NET_LUID luid={};
-    DWORD r=ConvertInterfaceAliasToLuid(validate?L"Loopback Pseudo-Interface 1":L"DeltaVPN",&luid);
+    DWORD r=validate?ConvertInterfaceIndexToLuid(1,&luid):ConvertInterfaceAliasToLuid(L"DeltaVPN",&luid);
     if(r)return r;
     FWP_BYTE_BLOB* app[3]={};
     for(int i=0;i<3;i++){
