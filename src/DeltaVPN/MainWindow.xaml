@@ -56,7 +56,7 @@
                 <Button x:Name="BuyNav" Style="{StaticResource Nav}" Content="خرید اشتراک" Click="Buy_Click" Tag="M2,3 H5 L8,16 H19 L22,6 H6 M9,20 H10 M18,20 H19" />
                 <Button x:Name="AccountNav" Style="{StaticResource Nav}" Content="حساب کاربری" Click="Account_Click" Tag="M12,2 A5,5 0 1 1 11.9,2 M3,22 V19 Q3,13 12,13 Q21,13 21,19 V22 Z" />
                 <Button x:Name="SupportNav" Style="{StaticResource Nav}" Content="پشتیبانی" Click="Support_Click" Tag="M3,13 V11 A9,9 0 0 1 21,11 V17 M3,12 H7 V20 H3 Z M17,12 H21 V20 H17 Z M21,20 Q20,23 14,23" />
-                <Button x:Name="UpdateNav" Style="{StaticResource Nav}" Content="به‌روزرسانی برنامه" Click="Update_Click" Tag="M20,7 A9,9 0 0 0 4,7 L2,11 M2,4 V11 H9 M4,17 A9,9 0 0 0 20,17 L22,13 M15,13 H22 V20" />
+                <Button x:Name="UpdateNav" Visibility="Collapsed" Style="{StaticResource Nav}" Content="به‌روزرسانی برنامه" Click="Update_Click" Tag="M20,7 A9,9 0 0 0 4,7 L2,11 M2,4 V11 H9 M4,17 A9,9 0 0 0 20,17 L22,13 M15,13 H22 V20" />
                 <Button x:Name="LanguageNav" Style="{StaticResource Nav}" Content="زبان" Click="Language_Click" Tag="M12,2 A10,10 0 1 1 11.99,2 M2,12 H22 M12,2 Q2,12 12,22 Q22,12 12,2 M4,6 H20 M4,18 H20" />
                 <Button x:Name="SecurityNav" Style="{StaticResource Nav}" Content="کیل سوئیچ" Click="Security_Click" Tag="M12,2 L22,6 V12 Q22,18 12,23 Q2,18 2,12 V6 Z M7,12 L10,15 17,8" />
                 <Button x:Name="NewsNav" Style="{StaticResource Nav}" Content="اعلان‌ها" Click="News_Click" Tag="M4,17 H20 L18,14 V8 A6,6 0 0 0 6,8 V14 Z M9,20 Q12,24 15,20" />
@@ -103,7 +103,7 @@
               </DockPanel>
             </Border>
           </Grid>
-          <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,14,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Rectangle Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/><TextBlock Grid.Column="1" Text="v0.1.6" Foreground="#B1C7E5" VerticalAlignment="Center" Margin="12,0"/><Rectangle Grid.Column="2" Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/></Grid>
+          <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,14,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Rectangle Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/><TextBlock Grid.Column="1" Text="v0.1.7" Foreground="#B1C7E5" VerticalAlignment="Center" Margin="12,0"/><Rectangle Grid.Column="2" Height="2" Fill="#2089C6" VerticalAlignment="Center" Margin="20,0"/></Grid>
         </Grid>
       </Grid>
     </Grid>

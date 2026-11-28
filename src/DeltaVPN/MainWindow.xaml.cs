@@ -21,6 +21,28 @@ public partial class MainWindow:Window {
     static MainWindow(){singleton=new Mutex(true,"Local\\DeltaVPN.Desktop",out bool created);firstInstance=created;}
     Account? account;string? token;Profile? selected,active;List<Row> rows=new();bool busy,polling,sampling,connected,english,closing;long connectedAt,lastPoll,lastVerified,lastCatalog;long revision,reconnect;int sequence;
     string purchase="deltavpn1bot",support="delta_vpn12";
+    string updateVersion="",updateUrl="";
+    bool updateChecking;
+    long lastUpdateCheck;
+    static Version InstalledVersion=>typeof(MainWindow).Assembly.GetName().Version??new Version(0,0,0);
+    void DecodeUpdate(JsonElement j){
+        updateVersion="";updateUrl="";
+        if(!j.TryGetProperty("windows_update",out var u)||u.ValueKind!=JsonValueKind.Object||
+           !u.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True||
+           !u.TryGetProperty("version",out var v)||v.ValueKind!=JsonValueKind.String||
+           !u.TryGetProperty("url",out var link)||link.ValueKind!=JsonValueKind.String)return;
+        string version=v.GetString()??"",url=link.GetString()??"";
+        if(!Regex.IsMatch(version,@"^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$")||
+           !Version.TryParse(version,out var candidate)||candidate<=new Version(InstalledVersion.Major,InstalledVersion.Minor,InstalledVersion.Build)||
+           url!="https://github.com/deltacoms/deltavpn/releases/download/windows-v"+version+"/DeltaVPN-Setup-"+version+"-x64.exe")return;
+        updateVersion=version;updateUrl=url;
+    }
+    void RenderUpdate(){
+        UpdateNav.Visibility=updateUrl.Length>0?Visibility.Visible:Visibility.Collapsed;
+        UpdateNav.Content=T("به‌روزرسانی برنامه","App update")+" "+updateVersion;
+        UpdateNav.IsEnabled=!updateChecking;
+        UpdateNav.Foreground=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(53,232,160));
+    }
     bool guardActive,guardKnown,guardBusy,connectFailed;long lastGuardCheck;
     CancellationTokenSource? connectAttempt;
     readonly Queue<(long Down,long Up)> rateSamples=new();
@@ -79,7 +101,19 @@ public partial class MainWindow:Window {
         Render();
     }
     void ShowWindow(){Show();WindowState=WindowState.Normal;Activate();}
-    async Task Contacts(){try{var j=await api.Call(new{action="public_config"},lifetime.Token);foreach(var k in new[]{"purchase","support"})if(j.TryGetProperty(k,out var p)&&Regex.IsMatch(p.GetString()??"","^[A-Za-z][A-Za-z0-9_]{4,31}$")){if(k=="purchase")purchase=p.GetString()!;else support=p.GetString()!;}}catch{}}
+    async Task Contacts(){
+        if(updateChecking||closing)return;
+        updateChecking=true;lastUpdateCheck=Environment.TickCount64;
+        try{
+            var j=await api.Call(new{action="public_config"},lifetime.Token);
+            DecodeUpdate(j);
+            foreach(var k in new[]{"purchase","support"})
+                if(j.TryGetProperty(k,out var p)&&p.ValueKind==JsonValueKind.String&&Regex.IsMatch(p.GetString()??"","^[A-Za-z][A-Za-z0-9_]{4,31}$")){
+                    if(k=="purchase")purchase=p.GetString()!;else support=p.GetString()!;
+                }
+        }catch{updateVersion="";updateUrl="";}
+        finally{updateChecking=false;if(!closing)RenderUpdate();}
+    }
     void Say(string text){StateText.Text=text;LoginStatus.Text=text;}
     void Apply(Account a,bool catalog){
         account=a;token=a.Token;lastVerified=Environment.TickCount64;
@@ -116,6 +150,7 @@ public partial class MainWindow:Window {
         if(connected&&(!engine.Running||!Engine.TunnelPresent()||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
         if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){ShowRate(speed.Down,speed.Up);}}catch{}finally{sampling=false;}}}
         UpdateQuota();
+        if(now-lastUpdateCheck>=30000&&!updateChecking&&!busy)_ = Contacts();
         if(now-lastPoll>=30000&&!busy&&!polling){lastPoll=now;if(account==null&&token!=null){await Restore();return;}if(account!=null)await Poll();}
     }
     async Task Poll(){
@@ -243,7 +278,7 @@ public partial class MainWindow:Window {
     void UpdateQuota(){if(account==null)return;var a=account;double percent=Math.Clamp(100.0*a.Remaining/a.Limit,0,100);QuotaText.Text=percent.ToString("0")+"%";QuotaBar.Value=percent;QuotaArc.StrokeDashArray=new System.Windows.Media.DoubleCollection{Math.Max(.01,percent*0.3186),Math.Max(.01,(100-percent)*0.3186)};NameText.Text=a.Name;VolumeText.Text=T("باقی‌مانده: ","Remaining: ")+(a.Remaining/1073741824.0).ToString("0.###")+" / "+(a.Limit/1073741824.0).ToString("0.###")+" GB";ExpiryText.Text=T("اعتبار: ","Validity: ")+TimeSpan.FromSeconds(a.Seconds).Days+T(" روز"," days")+" "+TimeSpan.FromSeconds(a.Seconds).Hours+"h";}
     static string FormatTime(long s)=>string.Format("{0:00}:{1:00}:{2:00}",s/3600,s/60%60,s%60);
     static string Rate(long b)=>b>=1048576?(b/1048576.0).ToString("0.00")+" MB/s":b>=1024?(b/1024.0).ToString("0.0")+" KB/s":Math.Max(0,b)+" B/s";
-    void Render(){if(!IsInitialized)return;LoginPage.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;Dashboard.Visibility=account==null?Visibility.Collapsed:Visibility.Visible;Power.State(connected,busy,connectFailed);Power.IsEnabled=connectAttempt!=null||connected||!busy&&!guardBusy&&account?.CanConnect==true&&rows.Count>0;TimerPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;PingButton.IsEnabled=!busy&&account?.CanConnect==true&&rows.Count>0;QuickButton.IsEnabled=!busy&&!connected&&account?.CanConnect==true&&rows.Count>0;ServerList.IsEnabled=!busy&&!connected;LoginButton.IsEnabled=!busy;LogoutNav.IsEnabled=!busy;UpdateQuota();foreach(var r in rows)r.IsActive=connected&&r.Profile.Raw==active?.Raw;ServerList.Items.Refresh();SecurityNav.Content=guardKnown?(guardActive?T("کیل سوئیچ: فعال","Kill Switch: on"):T("کیل سوئیچ: خاموش","Kill Switch: off")):T("کیل سوئیچ: نامشخص","Kill Switch: unknown");SecurityNav.Foreground=new System.Windows.Media.SolidColorBrush(guardActive&&guardKnown?System.Windows.Media.Color.FromRgb(53,232,160):System.Windows.Media.Color.FromRgb(234,246,255));SecurityNav.IsEnabled=!busy&&!guardBusy;LoginGuard.Visibility=guardActive||!guardKnown?Visibility.Visible:Visibility.Collapsed;LoginGuard.IsEnabled=!busy&&!guardBusy;tray.Text=connected?"Delta VPN • Connected":"Delta VPN";}
+    void Render(){if(!IsInitialized)return;RenderUpdate();LoginPage.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;Dashboard.Visibility=account==null?Visibility.Collapsed:Visibility.Visible;Power.State(connected,busy,connectFailed);Power.IsEnabled=connectAttempt!=null||connected||!busy&&!guardBusy&&account?.CanConnect==true&&rows.Count>0;TimerPanel.Visibility=connected?Visibility.Visible:Visibility.Collapsed;PingButton.IsEnabled=!busy&&account?.CanConnect==true&&rows.Count>0;QuickButton.IsEnabled=!busy&&!connected&&account?.CanConnect==true&&rows.Count>0;ServerList.IsEnabled=!busy&&!connected;LoginButton.IsEnabled=!busy;LogoutNav.IsEnabled=!busy;UpdateQuota();foreach(var r in rows)r.IsActive=connected&&r.Profile.Raw==active?.Raw;ServerList.Items.Refresh();SecurityNav.Content=guardKnown?(guardActive?T("کیل سوئیچ: فعال","Kill Switch: on"):T("کیل سوئیچ: خاموش","Kill Switch: off")):T("کیل سوئیچ: نامشخص","Kill Switch: unknown");SecurityNav.Foreground=new System.Windows.Media.SolidColorBrush(guardActive&&guardKnown?System.Windows.Media.Color.FromRgb(53,232,160):System.Windows.Media.Color.FromRgb(234,246,255));SecurityNav.IsEnabled=!busy&&!guardBusy;LoginGuard.Visibility=guardActive||!guardKnown?Visibility.Visible:Visibility.Collapsed;LoginGuard.IsEnabled=!busy&&!guardBusy;tray.Text=connected?"Delta VPN • Connected":"Delta VPN";}
     void Home_Click(object sender,RoutedEventArgs e)=>Power.Focus();
     void Servers_Click(object sender,RoutedEventArgs e)=>SearchInput.Focus();
     void Account_Click(object sender,RoutedEventArgs e){if(account!=null)MessageBox.Show(NameText.Text+"\n"+VolumeText.Text+"\n"+ExpiryText.Text,"Delta VPN");}
@@ -255,7 +290,13 @@ public partial class MainWindow:Window {
     static void Open(string url){try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch{}}
     void Buy_Click(object sender,RoutedEventArgs e)=>Open("https://t.me/"+purchase);
     void Support_Click(object sender,RoutedEventArgs e)=>Open("https://t.me/"+support);
-    void Update_Click(object sender,RoutedEventArgs e)=>Open("https://github.com/deltashopsiavash/deltavpn-windows/releases");
+    async void Update_Click(object sender,RoutedEventArgs e){
+        if(updateChecking)return;
+        await Contacts();
+        if(closing)return;
+        if(updateUrl.Length==0){MessageBox.Show(T("در حال حاضر نسخه جدیدی فعال نیست.","No enabled update is available."),"Delta VPN");return;}
+        if(MessageBox.Show(T("نسخه جدید "+updateVersion+" آماده دانلود است. فایل نصبی را از گیت‌هاب رسمی دریافت می‌کنید. قبل از نصب دلتا را کامل ببندید و در صورت فعال بودن کیل سوئیچ، آن را خاموش کنید.","Version "+updateVersion+" is available from the official GitHub. Exit Delta and disable Kill Switch before installing."),"Delta VPN",MessageBoxButton.YesNo)==MessageBoxResult.Yes)Open(updateUrl);
+    }
     async void Logout_Click(object sender,RoutedEventArgs e){if(busy||token==null)return;var old=token;Stop();busy=true;try{await api.Call(new{action="logout",token=old},lifetime.Token);Reset();}catch{Say(T("خروج از سرور ناموفق بود؛ دوباره تلاش کنید.","Server logout failed; retry."));}finally{busy=false;Render();}}
     void Language_Click(object sender,RoutedEventArgs e){
         english=!english;LoginCaption.Text=T("ورود به حساب دلتا","Sign in to Delta");UserLabel.Text=T("نام کاربری","Username");PassLabel.Text=T("رمز عبور","Password");LoginButton.Content=T("ورود به حساب","Sign in");LoginSupport.Content=SupportNav.Content=T("پشتیبانی","Support");LoginBuy.Content=BuyNav.Content=T("خرید اشتراک","Buy subscription");HomeNav.Content=T("صفحه اصلی","Home");ServersNav.Content=T("سرورها","Servers");DevicesNav.Content=T("دستگاه‌های من","My devices");AccountNav.Content=AccountHeader.Text=T("حساب و اشتراک","Account & subscription");NewsNav.Content=T("اعلان‌ها","News");UpdateNav.Content=T("به‌روزرسانی برنامه","App updates");LogoutNav.Content=T("خروج از حساب","Sign out");ServersHeader.Text=T("سرورهای قابل اتصال","Available servers");TimerLabel.Text=T("مدت اتصال","Connection duration");LanguageNav.Content=T("زبان","Language");PingButton.Content=T("تست پینگ  📶","Ping test  📶");QuickButton.Content=T("اتصال سریع  ⚡","Quick connect  ⚡");Say(connected?T("اتصال برقرار است","Connected"):T("برای اتصال لمس کنید","Tap to connect"));Render();
