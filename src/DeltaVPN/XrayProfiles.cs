@@ -35,12 +35,12 @@ internal static class XrayProfiles {
                 var candidates=arr.OfType<JsonObject>().Where(x=>Protocols.Contains(x["protocol"]?.ToString()??"")).ToArray();
                 if(candidates.Length!=1)return null;
                 var source=candidates[0];
-                if(Unsafe(source)||source["settings"] is not JsonObject settings)return null;
-                var proxy=new JsonObject{["protocol"]=source["protocol"]!.DeepClone(),["tag"]="proxy",["settings"]=settings.DeepClone()};
+                if(Unsafe(source)||source["settings"] is not JsonObject jsonSettings)return null;
+                var proxy=new JsonObject{["protocol"]=source["protocol"]!.DeepClone(),["tag"]="proxy",["settings"]=jsonSettings.DeepClone()};
                 if(source["streamSettings"] is JsonObject stream)proxy["streamSettings"]=stream.DeepClone();
                 if(source["mux"] is JsonObject mux)proxy["mux"]=mux.DeepClone();
-                var name=obj["remarks"]?.ToString()??obj["remark"]?.ToString()??obj["name"]?.ToString()??source["tag"]?.ToString()??"Xray";
-                return new(name,raw,new JsonObject(),proxy);
+                var jsonName=obj["remarks"]?.ToString()??obj["remark"]?.ToString()??obj["name"]?.ToString()??source["tag"]?.ToString()??"Xray";
+                return new(jsonName,raw,new JsonObject(),proxy);
             }
             if(raw.Length>16384||!Uri.TryCreate(raw,UriKind.Absolute,out var u)||u.Port is <1 or >65535||string.IsNullOrWhiteSpace(u.Host))return null;
             var q=u.Query.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Split('=',2)).ToDictionary(x=>D(x[0]),x=>x.Length>1?D(x[1]):"",StringComparer.OrdinalIgnoreCase);
