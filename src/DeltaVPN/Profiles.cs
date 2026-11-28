@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace DeltaVPN;
+internal sealed record Profile(string Name,string Raw,JsonObject Outbound) {
+    public override string ToString()=>Name;
+}
+internal static class Profiles {
+    static string Decode(string s)=>Uri.UnescapeDataString(s);
+    static Dictionary<string,string> Query(string q)=>q.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Split('=',2)).ToDictionary(x=>Decode(x[0]),x=>x.Length==2?Decode(x[1]):"",StringComparer.OrdinalIgnoreCase);
+    static string B64(string s){s=s.Replace('-','+').Replace('_','/');return Encoding.UTF8.GetString(Convert.FromBase64String(s.PadRight((s.Length+3)/4*4,'=')));}
+    public static Profile? Parse(string raw) {
+        try{
+            if(raw.Length>16384)return null;
+            if(raw.StartsWith("vmess://",StringComparison.OrdinalIgnoreCase)){
+                var j=JsonNode.Parse(B64(raw[8..]))!.AsObject();
+                string G(string k,string d="")=>j[k]?.ToString()??d;
+                if(!int.TryParse(G("port"),out int port)||port is <1 or >65535||!Guid.TryParse(G("id"),out _))return null;
+                var o=new JsonObject {["type"]="vmess",["tag"]="proxy",["server"]=G("add"),["server_port"]=port,["uuid"]=G("id"),["security"]=G("scy","auto"),["alter_id"]=int.Parse(G("aid","0"))};
+                if(string.IsNullOrWhiteSpace(G("add")))return null;
+                if(G("tls")=="tls")o["tls"]=Tls(G("sni",G("add")),G("fp"),"", "",G("alpn"));
+                if(!Transport(o,G("net","tcp"),G("host"),G("path"),G("type")))return null;
+                return new(G("ps","VMess"),raw,o);
+            }
+            if(!Uri.TryCreate(raw,UriKind.Absolute,out var u)||u.Port is <1 or >65535||string.IsNullOrWhiteSpace(u.Host))return null;
+            var q=Query(u.Query);string Q(string k,string d="")=>q.TryGetValue(k,out var v)?v:d;
+            string scheme=u.Scheme.ToLowerInvariant(), secret=Decode(u.UserInfo),name=Decode(u.Fragment.TrimStart('#'));
+            var outb=new JsonObject {["type"]=scheme,["tag"]="proxy",["server"]=u.IdnHost,["server_port"]=u.Port};
+            switch(scheme){
+                case "vless":if(!Guid.TryParse(secret,out _)||Q("encryption","none")!="none")return null;outb["uuid"]=secret;if(Q("flow")!="")outb["flow"]=Q("flow");break;
+                case "trojan":if(secret=="")return null;outb["password"]=secret;break;
+                case "ss":
+                    if(Q("plugin")!="")return null;
+                    if(!secret.Contains(':'))secret=B64(secret);
+                    var parts=secret.Split(':',2);if(parts.Length!=2)return null;
+                    outb["type"]="shadowsocks";outb["method"]=parts[0];outb["password"]=parts[1];break;
+                case "hysteria2":case "hy2":
+                    outb["type"]="hysteria2";outb["password"]=secret;
+                    if(Q("obfs")=="salamander")outb["obfs"]=new JsonObject{["type"]="salamander",["password"]=Q("obfs-password")};
+                    else if(Q("obfs")!="")return null;break;
+                default:return null;
+            }
+            var security=Q("security",scheme is "trojan" or "hysteria2" or "hy2"?"tls":"none");
+            if(Q("allowInsecure")=="1"||Q("insecure")=="1")return null;
+            if(security is "tls" or "reality") {
+                if(security=="reality"&&Q("pbk")=="")return null;
+                outb["tls"]=Tls(Q("sni",u.IdnHost),Q("fp"),security=="reality"?Q("pbk"):"",Q("sid"),Q("alpn"));
+            }else if(security!="none")return null;
+            if(!Transport(outb,Q("type","tcp"),Q("host"),Q("path",Q("serviceName")),Q("headerType")))return null;
+            return new(name==""?scheme.ToUpperInvariant():name,raw,outb);
+        }catch{return null;}
+    }
+    static JsonObject Tls(string server,string fp,string key,string sid,string alpn){
+        var t=new JsonObject{["enabled"]=true,["server_name"]=server,["insecure"]=false};
+        if(fp!=""||key!="")t["utls"]=new JsonObject{["enabled"]=true,["fingerprint"]=fp==""?"chrome":fp};
+        if(key!="")t["reality"]=new JsonObject{["enabled"]=true,["public_key"]=key,["short_id"]=sid};
+        if(alpn!="")t["alpn"]=new JsonArray(alpn.Split(',').Select(x=>(JsonNode?)JsonValue.Create(x)).ToArray());
+        return t;
+    }
+    static bool Transport(JsonObject o,string type,string host,string path,string header){
+        if(type is "" or "tcp" or "raw")return header is "" or "none";
+        if(type=="ws"){var t=new JsonObject{["type"]="ws",["path"]=path==""?"/":path};if(host!="")t["headers"]=new JsonObject{["Host"]=host};o["transport"]=t;return true;}
+        if(type=="grpc"){o["transport"]=new JsonObject{["type"]="grpc",["service_name"]=path};return true;}
+        if(type=="httpupgrade"){var t=new JsonObject{["type"]="httpupgrade",["path"]=path==""?"/":path};if(host!="")t["host"]=host;o["transport"]=t;return true;}
+        return false;
+    }
+    public static JsonObject Build(Profile profile,bool tun,int port,string secret) {
+        var inbound=tun?new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="DeltaVPN",["address"]=new JsonArray("172.19.0.1/30","fdfe:dcba:9876::1/126"),["auto_route"]=true,["strict_route"]=true,["stack"]="mixed"}:new JsonObject{["type"]="mixed",["tag"]="test-in",["listen"]="127.0.0.1",["listen_port"]=0};
+        var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["outbound"]="direct"});
+        return new JsonObject {
+            ["log"]=new JsonObject{["level"]="error",["timestamp"]=true},
+            ["dns"]=new JsonObject{["servers"]=new JsonArray(new JsonObject{["type"]="local",["tag"]="local"},new JsonObject{["type"]="https",["tag"]="remote",["server"]="1.1.1.1",["detour"]="proxy"}),["rules"]=new JsonArray(new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["server"]="local"}),["final"]="remote"},
+            ["inbounds"]=tun?new JsonArray(inbound):new JsonArray(),
+            ["outbounds"]=new JsonArray(profile.Outbound.DeepClone(),new JsonObject{["type"]="direct",["tag"]="direct"}),
+            ["route"]=new JsonObject{["auto_detect_interface"]=true,["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},
+            ["experimental"]=new JsonObject{["clash_api"]=new JsonObject{["external_controller"]="127.0.0.1:"+port,["secret"]=secret}}
+        };
+    }
+}

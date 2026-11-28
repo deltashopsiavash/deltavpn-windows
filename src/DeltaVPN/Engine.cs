@@ -1,0 +1,70 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
+
+namespace DeltaVPN;
+internal sealed class Engine : IDisposable {
+    private Process? process;private SafeFileHandle? job;private HttpClient? http;private int port;
+    private string? temp;
+    public bool Running=>process is {HasExited:false};
+    public static string Binary=>Path.Combine(AppContext.BaseDirectory,"core","sing-box.exe");
+    static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();int p=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return p;}
+    public async Task Start(Profile profile,bool tun,CancellationToken ct){
+        Stop();if(!File.Exists(Binary))throw new InvalidOperationException("VPN engine missing");
+        Directory.CreateDirectory(SessionStore.Root);temp=Path.Combine(SessionStore.Root,"config-"+Guid.NewGuid().ToString("N")+".json");
+        port=Port();string secret=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        File.WriteAllText(temp,Profiles.Build(profile,tun,port,secret).ToJsonString());
+        try{
+            var check=Info("check","-c",temp);using(var p=Process.Start(check)??throw new InvalidOperationException()){
+                try{await p.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(15),ct);}catch{try{p.Kill(true);}catch{}throw;}
+                if(p.ExitCode!=0)throw new InvalidOperationException("Unsupported engine configuration");
+            }
+            process=Process.Start(Info("run","-c",temp))??throw new InvalidOperationException();
+            job=KillJob.Create(process);
+            http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new Uri("http://127.0.0.1:"+port),Timeout=TimeSpan.FromSeconds(15)};
+            http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",secret);
+            for(int i=0;i<40;i++){
+                ct.ThrowIfCancellationRequested();if(!Running)throw new InvalidOperationException("VPN engine exited");
+                try{using var ping=await http.GetAsync("/version",ct);if(ping.IsSuccessStatusCode){DeleteConfig();return;}}catch(HttpRequestException){}
+                await Task.Delay(200,ct);
+            }throw new TimeoutException("VPN engine did not start");
+        }catch{Stop();throw;}
+    }
+    static ProcessStartInfo Info(params string[] args){var i=new ProcessStartInfo(Binary){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(Binary)!};foreach(var arg in args)i.ArgumentList.Add(arg);return i;}
+    public async Task<int> Ping(CancellationToken ct){
+        if(http==null||!Running)return -1;
+        foreach(var url in new[]{"https://www.gstatic.com/generate_204","https://www.google.com/generate_204"}){
+            try{using var r=await http.GetAsync("/proxies/proxy/delay?timeout=6000&url="+Uri.EscapeDataString(url),ct);if(r.IsSuccessStatusCode){using var j=JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));if(j.RootElement.TryGetProperty("delay",out var d)&&d.GetInt32()>0)return d.GetInt32();}}catch(HttpRequestException){}catch(TaskCanceledException)when(!ct.IsCancellationRequested){}
+        }return -1;
+    }
+    public async Task<(long Down,long Up)> Traffic(CancellationToken ct){
+        if(http==null||!Running)return(0,0);
+        using var r=await http.GetAsync("/traffic",HttpCompletionOption.ResponseHeadersRead,ct);r.EnsureSuccessStatusCode();
+        await using var s=await r.Content.ReadAsStreamAsync(ct);using var reader=new StreamReader(s);
+        var line=await reader.ReadLineAsync(ct);if(line==null)return(0,0);
+        using var j=JsonDocument.Parse(line);return(j.RootElement.GetProperty("down").GetInt64(),j.RootElement.GetProperty("up").GetInt64());
+    }
+    private void DeleteConfig(){if(temp!=null){try{File.Delete(temp);}catch{}temp=null;}}
+    public void Stop(){http?.Dispose();http=null;if(process!=null){try{if(!process.HasExited){process.Kill(true);process.WaitForExit(3000);}}catch{}process.Dispose();process=null;}job?.Dispose();job=null;DeleteConfig();}
+    public void Dispose()=>Stop();
+}
+internal static class KillJob {
+    [StructLayout(LayoutKind.Sequential)]struct Basic {public long A,B;public uint Flags;public UIntPtr Min,Max;public uint Active;public UIntPtr Affinity;public uint Priority,Scheduling;}
+    [StructLayout(LayoutKind.Sequential)]struct Io {public ulong A,B,C,D,E,F;}
+    [StructLayout(LayoutKind.Sequential)]struct Extended {public Basic Basic;public Io Io;public UIntPtr A,B,C,D;}
+    [DllImport("kernel32.dll",SetLastError=true)]static extern SafeFileHandle CreateJobObject(IntPtr attrs,string? name);
+    [DllImport("kernel32.dll",SetLastError=true)]static extern bool SetInformationJobObject(SafeFileHandle job,int cls,ref Extended value,uint size);
+    [DllImport("kernel32.dll",SetLastError=true)]static extern bool AssignProcessToJobObject(SafeFileHandle job,IntPtr process);
+    public static SafeFileHandle Create(Process p){var j=CreateJobObject(IntPtr.Zero,null);var info=new Extended{Basic=new Basic{Flags=0x2000}};
+        if(j.IsInvalid||!SetInformationJobObject(j,9,ref info,(uint)Marshal.SizeOf<Extended>())||!AssignProcessToJobObject(j,p.Handle)){j.Dispose();throw new InvalidOperationException("Cannot supervise VPN process");}return j;}
+}
