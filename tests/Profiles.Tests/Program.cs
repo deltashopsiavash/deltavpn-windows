@@ -40,6 +40,12 @@ internal static class Program {
    var fixedXray=XrayProfiles.Build(fallback[1],19715,"fixture-password",bootstrap,"TestUplink");
    if(fixedXray["outbounds"]?[0]?["streamSettings"]?["sockopt"]?["interface"]?.ToString()!="TestUplink")throw new Exception("Xray uplink");
    if(args.Length>0){File.WriteAllText(Path.Combine(args[0],"fixed-tun.json"),fixedTun.ToJsonString());File.WriteAllText(Path.Combine(args[0],"fixed-bridge.json"),bridge.ToJsonString());File.WriteAllText(Path.Combine(args[0],"fixed-xray.json"),fixedXray.ToJsonString());}
+   var webTun=Profiles.Build(profile,true,19716,"fixture-only",0,"","system",19717,bootstrap,"TestUplink","TestLoopback");
+   if(webTun["inbounds"]?[0]?["mtu"]?.GetValue<int>()!=1400||webTun["inbounds"]?[0]?["dns_mode"]?.ToString()!="hijack"||webTun["inbounds"]?[0]?["dns_address"]?[0]?.ToString()!="172.19.0.2")throw new Exception("TUN DNS setup");
+   var remote=webTun["dns"]?["servers"]?[1];
+   if(remote?["server"]?.ToString()!="8.8.8.8"||remote?["detour"]?.ToString()!="proxy"||remote?["tls"]?["server_name"]?.ToString()!="dns.google")throw new Exception("encrypted DNS fallback");
+   if(!webTun["route"]!["rules"]!.AsArray().Any(r=>r?["action"]?.ToString()=="reject"&&r?["network"]?.ToString()=="udp"))throw new Exception("QUIC compatibility");
+   if(args.Length>0)File.WriteAllText(Path.Combine(args[0],"web-tun.json"),webTun.ToJsonString());
    Console.WriteLine("PROFILE_TESTS_OK");
  }
 }

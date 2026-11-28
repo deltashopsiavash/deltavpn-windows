@@ -34,3 +34,7 @@ Proxy preflight before TUN; bootstrap DNS for outer endpoints, alternative nativ
 
 ## 0.1.4 preview
 Determine the actual upstream adapter using the OS route to the server before TUN startup. Bind sing-box and Xray remote transport explicitly to this interface; keep the internal SOCKS hop on the loopback interface. Do not auto-reselect the default interface after adding TUN routes. No global route exclusions or DNS leak bypasses are introduced; strict routing remains enabled. Record per-engine and per-stack failure codes without server addresses or credentials. Network handover requires reconnection. Real device testing still required.
+
+
+## 0.1.5 preview
+Connected power face and rings are green, failed red, pending blue. Display uses three actual one-second traffic samples, not fabricated traffic. Explicit native TUN DNS addresses and port-53 interception, encrypted in-tunnel Cloudflare/Google DNS per stack, MTU 1400, TCP fallback for browser QUIC (UDP/443 in TUN rejected; other UDP remains supported). Native DNS plus real HTTPS page body test after the interface-bound test. Existing Windows proxy configuration is reported, not overwritten. Browser-specific proxy or DNS settings can still affect browsing. Live tests on user's Windows required; no claim of complete leak testing.

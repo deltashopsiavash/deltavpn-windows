@@ -91,8 +91,13 @@ internal static class Profiles {
         }
     }
     public static JsonObject Build(Profile profile,bool tun,int port,string secret,int xrayPort=0,string xrayPassword="",string stack="mixed",int mixedPort=0,JsonObject? bootstrap=null,string? uplink=null,string? loopback=null) {
-        var inbound=tun?new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="DeltaVPN",["address"]=new JsonArray("172.19.0.1/30","fdfe:dcba:9876::1/126"),["auto_route"]=true,["strict_route"]=true,["stack"]=stack}:new JsonObject{["type"]="mixed",["tag"]="test-in",["listen"]="127.0.0.1",["listen_port"]=0};
+        var inbound=tun?new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="DeltaVPN",["address"]=new JsonArray("172.19.0.1/30","fdfe:dcba:9876::1/126"),["auto_route"]=true,["strict_route"]=true,["mtu"]=1400,["dns_mode"]="hijack",["dns_address"]=new JsonArray("172.19.0.2","fdfe:dcba:9876::2"),["stack"]=stack}:new JsonObject{["type"]="mixed",["tag"]="test-in",["listen"]="127.0.0.1",["listen_port"]=0};
         var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["process_path"]=new JsonArray(Environment.ProcessPath??""),["outbound"]="direct"});
+        if(tun){
+            rules.Insert(0,new JsonObject{["inbound"]=new JsonArray("tun-in"),["port"]=new JsonArray(53),["action"]="hijack-dns"});
+            // Browser compatibility: reject HTTP/3 UDP so browsers retry HTTPS over TCP.
+            rules.Insert(1,new JsonObject{["inbound"]=new JsonArray("tun-in"),["network"]="udp",["port"]=new JsonArray(443),["action"]="reject"});
+        }
         if(xrayPort>0)rules.Insert(0,new JsonObject{["process_path"]=new JsonArray(System.IO.Path.Combine(AppContext.BaseDirectory,"core","xray","xray.exe")),["outbound"]="direct"});
         var proxy=xrayPort>0?new JsonObject{["type"]="socks",["tag"]="proxy",["server"]="127.0.0.1",["server_port"]=xrayPort,["version"]="5",["username"]="delta",["password"]=xrayPassword}:profile.Outbound.DeepClone();
         if(xrayPort>0){
@@ -101,7 +106,9 @@ internal static class Profiles {
             if(!string.IsNullOrEmpty(loopback))proxy["bind_interface"]=loopback;
         }
         else if(!string.IsNullOrEmpty(uplink))proxy["bind_interface"]=uplink;
-        var dnsServers=new JsonArray(new JsonObject{["type"]="local",["tag"]="local"},new JsonObject{["type"]="https",["tag"]="remote",["server"]="1.1.1.1",["detour"]="proxy"});
+        // Both resolvers are reached inside the authenticated proxy; no plaintext fallback.
+        bool alternate=stack=="system";
+        var dnsServers=new JsonArray(new JsonObject{["type"]="local",["tag"]="local"},new JsonObject{["type"]="https",["tag"]="remote",["server"]=alternate?"8.8.8.8":"1.1.1.1",["path"]="/dns-query",["tls"]=new JsonObject{["enabled"]=true,["server_name"]=alternate?"dns.google":"cloudflare-dns.com"},["detour"]="proxy"});
         var dnsRules=new JsonArray(new JsonObject{["domain"]=new JsonArray(new Uri(Api.Endpoint).Host),["server"]="local"});
         string resolver="local";
         if(bootstrap!=null&&bootstrap.Count>0){
@@ -117,7 +124,7 @@ internal static class Profiles {
         // Every network outbound has an explicit interface; the SOCKS hop is loopback only.
         return new JsonObject {
             ["log"]=new JsonObject{["level"]="error",["timestamp"]=true},
-            ["dns"]=new JsonObject{["servers"]=dnsServers,["rules"]=dnsRules,["final"]="remote"},
+            ["dns"]=new JsonObject{["servers"]=dnsServers,["rules"]=dnsRules,["final"]="remote",["strategy"]="prefer_ipv4",["reverse_mapping"]=true},
             ["inbounds"]=inbounds,
             ["outbounds"]=new JsonArray(proxy,direct),
             ["route"]=new JsonObject{["auto_detect_interface"]=string.IsNullOrEmpty(uplink),["default_domain_resolver"]="local",["rules"]=rules,["final"]="proxy"},

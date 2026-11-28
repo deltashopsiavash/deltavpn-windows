@@ -132,6 +132,37 @@ internal sealed class Engine : IDisposable {
         using var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(8)};
         return await Probe(client,ct);
     }
+    // Check the native DNS path and a real document body, not just a small 204 response.
+    // No browser proxy is changed; separately report an existing manual/PAC proxy.
+    public async Task<string?> VerifyWeb(CancellationToken ct){
+        if(!tunnel||!Running||!TunnelPresent())return "TUN_NOT_READY";
+        using var client=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(7)}){Timeout=TimeSpan.FromSeconds(12)};
+        bool dns=false,web=false;
+        foreach(var url in new[]{"https://example.com/","https://www.cloudflare.com/","https://www.google.com/"}){
+            ct.ThrowIfCancellationRequested();
+            try{
+                var host=new Uri(url).Host;
+                var addresses=await Dns.GetHostAddressesAsync(host,ct).WaitAsync(TimeSpan.FromSeconds(6),ct);
+                if(addresses.Length==0)continue;dns=true;
+                using var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,ct);
+                if(!response.IsSuccessStatusCode)continue;
+                await using var body=await response.Content.ReadAsStreamAsync(ct);
+                var buffer=new byte[4096];int total=0;
+                using var read=CancellationTokenSource.CreateLinkedTokenSource(ct);read.CancelAfter(TimeSpan.FromSeconds(12));
+                while(total<512){int n=await body.ReadAsync(buffer.AsMemory(),read.Token);if(n==0)break;total+=n;}
+                if(total>=512){web=true;break;}
+            }catch(Exception ex)when(!ct.IsCancellationRequested&&(ex is HttpRequestException or SocketException or TimeoutException or OperationCanceledException or IOException)){}
+        }
+        return web?null:dns?"WEB_BODY_FAILED":"WINDOWS_DNS_FAILED";
+    }
+    public static bool ExistingSystemProxy(){
+        try{
+            var target=new Uri("https://example.com/");
+            var proxy=HttpClient.DefaultProxy;
+            var address=proxy.GetProxy(target);
+            return !proxy.IsBypassed(target)&&address!=null&&address!=target;
+        }catch{return false;}
+    }
     // Resolve control-plane and outer proxy names BEFORE installing strict TUN DNS rules.
     // Preserve TLS hostnames; use these addresses only as a bootstrap DNS cache.
     // Discover the interface Windows actually routes the remote server through before TUN exists.

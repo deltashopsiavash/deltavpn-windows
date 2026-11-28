@@ -23,6 +23,13 @@ public partial class MainWindow:Window {
     string purchase="deltavpn1bot",support="delta_vpn12";
     bool guardActive,guardKnown,guardBusy,connectFailed;long lastGuardCheck;
     CancellationTokenSource? connectAttempt;
+    readonly Queue<(long Down,long Up)> rateSamples=new();
+    void ShowRate(long down,long up){
+        rateSamples.Enqueue((Math.Max(0,down),Math.Max(0,up)));
+        while(rateSamples.Count>3)rateSamples.Dequeue();
+        DownText.Text=Rate((long)rateSamples.Average(x=>(double)x.Down));
+        UpText.Text=Rate((long)rateSamples.Average(x=>(double)x.Up));
+    }
     async Task RefreshGuard(){
         if(guardBusy||closing)return;guardBusy=true;
         try{int status=await NetworkGuard.Run("status");guardKnown=status is 0 or 1;guardActive=status==0;}
@@ -107,7 +114,7 @@ public partial class MainWindow:Window {
     async void Tick(object? sender,EventArgs e){
         if(closing)return;var now=Environment.TickCount64;if(now-lastGuardCheck>=10000&&!busy){lastGuardCheck=now;_ = RefreshGuard();}
         if(connected&&(!engine.Running||!Engine.TunnelPresent()||account?.CanConnect!=true||now-lastVerified>120000)){Stop();Say(T("اتصال متوقف شد؛ اعتبار یا پاسخ سرور بررسی شود.","Connection stopped; verify subscription or server response."));}
-        if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){DownText.Text=Rate(speed.Down);UpText.Text=Rate(speed.Up);}}catch{}finally{sampling=false;}}}
+        if(connected){TimerText.Text=FormatTime((now-connectedAt)/1000);if(!sampling){sampling=true;var generation=sequence;try{var speed=await engine.Traffic(lifetime.Token);if(generation==sequence&&connected){ShowRate(speed.Down,speed.Up);}}catch{}finally{sampling=false;}}}
         UpdateQuota();
         if(now-lastPoll>=30000&&!busy&&!polling){lastPoll=now;if(account==null&&token!=null){await Restore();return;}if(account!=null)await Poll();}
     }
@@ -134,7 +141,7 @@ public partial class MainWindow:Window {
     async Task Connect(Profile? preferred){
         if(busy||guardBusy||token==null)return;busy=true;connectFailed=false;sequence++;
         using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        request.CancelAfter(TimeSpan.FromSeconds(150));connectAttempt=request;Render();
+        request.CancelAfter(TimeSpan.FromSeconds(210));connectAttempt=request;Render();
         string stage="ACCOUNT";
         try{System.IO.File.Delete(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt"));}catch{}
         Say(T("در حال بررسی اشتراک و اتصال…","Verifying subscription and connecting…"));
@@ -173,6 +180,9 @@ public partial class MainWindow:Window {
                             Say(T("در حال بررسی عبور اینترنت از تونل…","Verifying internet through the tunnel…"));
                             if(await engine.Ping(request.Token)<=0)throw new InvalidOperationException(engine.Failure is {Length:>0} reason?"POST_TUN_"+reason:"PROXY_AFTER_TUN");
                             if(await engine.VerifyTunnel(request.Token)<=0)throw new InvalidOperationException("TUN_TRAFFIC_FAILED");
+                            stage="WEB_VERIFY";
+                            var webError=await engine.VerifyWeb(request.Token);
+                            if(webError!=null)throw new InvalidOperationException(webError);
                             if(!engine.Running||!Engine.TunnelPresent())throw new InvalidOperationException("TUN_NOT_READY");
                             working=candidate;break;
                         }catch(Exception ex)when(!request.IsCancellationRequested){
@@ -189,7 +199,8 @@ public partial class MainWindow:Window {
             if(account?.CanConnect!=true)throw new InvalidOperationException("ACCOUNT_EXPIRED");
             connected=true;active=p;connectedAt=Environment.TickCount64;
             var row=rows.FirstOrDefault(r=>r.Profile.Raw==p.Raw);if(row!=null){row.Ping=ping+" ms";row.Latency=ping;}
-            ServerList.Items.Refresh();Say(T("اتصال و عبور اینترنت تأیید شد","Connected; tunnel traffic verified"));
+            ServerList.Items.Refresh();
+            Say(Engine.ExistingSystemProxy()?T("متصل؛ پروکسی دیگری در تنظیمات ویندوز فعال است. آن را بررسی کنید.","Connected; another system proxy is configured. Check Windows proxy settings."):T("متصل شد؛ دسترسی وب تأیید شد","Connected; web access verified"));
         }catch(ApiException ex)when(ex.Revoked){Reset();}
         catch(OperationCanceledException){Stop();Say(T("درخواست اتصال لغو شد یا مهلت آن پایان یافت","Connection cancelled or timed out"));}
         catch(Exception ex){Stop();connectFailed=true;string code=SafeCode(ex,stage);Say(T("اتصال ناموفق: ","Connection failed: ")+code);if(!System.IO.File.Exists(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt")))WriteDiagnostic(code);}
@@ -202,7 +213,7 @@ public partial class MainWindow:Window {
     static void WriteDiagnostic(string code){
         try{System.IO.Directory.CreateDirectory(SessionStore.Root);System.IO.File.WriteAllText(System.IO.Path.Combine(SessionStore.Root,"connection-diagnostic.txt"),DateTimeOffset.Now.ToString("O")+" | "+code);}catch{}
     }
-    void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;DownText.Text="0 B/s";UpText.Text="0 B/s";Render();}
+    void Stop(){sequence++;engine.Stop();connectFailed=false;connected=false;active=null;connectedAt=0;rateSamples.Clear();DownText.Text="0 B/s";UpText.Text="0 B/s";Render();}
     void Reset(){Stop();SessionStore.Clear();token=null;account=null;rows.Clear();selected=null;Filter();Say(T("نشست پایان یافته؛ دوباره وارد شوید.","Session ended; sign in again."));Render();}
     async void Power_Click(object sender,RoutedEventArgs e)=>await Toggle();
     async void Ping_Click(object sender,RoutedEventArgs e)=>await Test(false);

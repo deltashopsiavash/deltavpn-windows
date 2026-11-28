@@ -43,16 +43,18 @@ public sealed class PowerControl:Button {
         base.OnRender(dc);double scale=Math.Min(ActualWidth,ActualHeight)/260;if(scale<=0)return;
         dc.PushTransform(new TranslateTransform(ActualWidth/2,ActualHeight/2));dc.PushTransform(new ScaleTransform(scale,scale));
         double t=SystemParameters.ClientAreaAnimation?(Environment.TickCount64%4200)/4200.0:0;
+        Color accent=failed?Color.FromRgb(255,74,102):connected?Color.FromRgb(43,242,130):Color.FromRgb(40,210,255);
+        Brush Glow(byte alpha)=>new SolidColorBrush(Color.FromArgb(alpha,accent.R,accent.G,accent.B));
         if(connected||changing||failed){
-            var halo=new RadialGradientBrush(Color.FromArgb(70,0,136,255),Color.FromArgb(0,0,136,255));dc.DrawEllipse(halo,null,new Point(),130,130);
-            for(int i=0;i<3;i++){double phase=(t+i/3.0)%1;dc.DrawEllipse(null,new Pen(A((byte)(110*(1-phase)),40,210,255),1.3),new Point(),78+phase*49,78+phase*49);}
-            for(int i=0;i<2;i++){double radius=95+i*19;dc.DrawEllipse(null,new Pen(A(75,55,213,255),1),new Point(),radius,radius);
-                for(int n=0;n<2;n++){double angle=(t*(i==0?1:-1)+n*.5+i*.17)*Math.PI*2;var p=new Point(radius*Math.Cos(angle),radius*Math.Sin(angle));dc.DrawEllipse(A(40,0,221,255),null,p,9,9);dc.DrawEllipse(A(130,0,221,255),null,p,5,5);dc.DrawEllipse(B("#D9FFFF"),null,p,2.8,2.8);}}
+            var halo=new RadialGradientBrush(Color.FromArgb(70,accent.R,accent.G,accent.B),Color.FromArgb(0,accent.R,accent.G,accent.B));dc.DrawEllipse(halo,null,new Point(),130,130);
+            for(int i=0;i<3;i++){double phase=(t+i/3.0)%1;dc.DrawEllipse(null,new Pen(Glow((byte)(110*(1-phase))),1.3),new Point(),78+phase*49,78+phase*49);}
+            for(int i=0;i<2;i++){double radius=95+i*19;dc.DrawEllipse(null,new Pen(Glow(75),1),new Point(),radius,radius);
+                for(int n=0;n<2;n++){double angle=(t*(i==0?1:-1)+n*.5+i*.17)*Math.PI*2;var p=new Point(radius*Math.Cos(angle),radius*Math.Sin(angle));dc.DrawEllipse(Glow(40),null,p,9,9);dc.DrawEllipse(Glow(130),null,p,5,5);dc.DrawEllipse(B("#D9FFFF"),null,p,2.8,2.8);}}
         }
-        var face=new RadialGradientBrush();face.GradientOrigin=new Point(.33,.22);face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#FF8295":connected?"#73DFFF":"#568EF1"),0));face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#D52343":"#1160DF"),.4));face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#700920":"#06317C"),1));
-        if(connected||changing)for(int i=6;i>=1;i--)dc.DrawEllipse(null,new Pen(A((byte)(12+i*3),0,198,255),i*3),new Point(),80,80);
-        dc.DrawEllipse(face,new Pen(B(failed?"#FF6984":connected?"#4AF1FF":"#5D88D6"),connected?3.5:1.5),new Point(),76,76);
-        dc.DrawEllipse(null,new Pen(A(125,158,237,255),1),new Point(),71,71);
+        var face=new RadialGradientBrush();face.GradientOrigin=new Point(.33,.22);face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#FF8295":connected?"#ADFFCA":"#568EF1"),0));face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#D52343":connected?"#14C85E":"#1160DF"),.4));face.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(failed?"#700920":connected?"#005125":"#06317C"),1));
+        if(connected||changing)for(int i=6;i>=1;i--)dc.DrawEllipse(null,new Pen(Glow((byte)(12+i*3)),i*3),new Point(),80,80);
+        dc.DrawEllipse(face,new Pen(B(failed?"#FF6984":connected?"#4AFF91":"#5D88D6"),connected?3.5:1.5),new Point(),76,76);
+        dc.DrawEllipse(null,new Pen(Glow(125),1),new Point(),71,71);
         var gloss=new LinearGradientBrush(Color.FromArgb(65,255,255,255),Colors.Transparent,90);dc.DrawEllipse(gloss,null,new Point(0,-31),64,36);
         var path=Geometry.Parse("M-19,-19 A26,26 0 1 0 19,-19 M0,-35 L0,-8");var pen=new Pen(Brushes.White,7){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};dc.DrawGeometry(null,pen,path);
         if(IsPressed)dc.DrawEllipse(A(35,255,255,255),null,new Point(),76,76);
